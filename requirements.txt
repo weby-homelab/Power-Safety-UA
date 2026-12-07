@@ -4,7 +4,7 @@ python-dotenv==1.2.4
 matplotlib==3.9.2
 pillow==13.0.0
 prometheus-client==0.26.0
-tzdata==2026.3
+tzdata==2026.6
 fastapi==0.165.0
 starlette==1.10.0
 uvicorn==0.50.2
