@@ -42,6 +42,10 @@ from app.reports.delivery_state import (
     is_daily_final_delivered,
     is_weekly_delivered,
 )
+from app.voltage_service import (
+    format_voltage_value,
+    normalize_grid_voltage,
+)
 
 # Load environment variables
 load_dotenv()
@@ -751,7 +755,9 @@ def get_next_scheduled_event(event_time, look_for_light):
         return None
 
 
-def format_event_message(is_up, event_time, prev_event_time):
+def format_event_message(
+    is_up, event_time, prev_event_time, avg_voltage=None, live_voltage=None
+):
     time_str = datetime.datetime.fromtimestamp(event_time, KYIV_TZ).strftime("%H:%M")
     cfg = get_config()
     txt = cfg.get("ui", {}).get("text", {})
@@ -806,6 +812,19 @@ def format_event_message(is_up, event_time, prev_event_time):
             )
     dur_line = f"{duration_prefix} {dur_str}"
 
+    avg_voltage_line = ""
+    if is_up:
+        normalized_avg = normalize_grid_voltage(avg_voltage)
+        normalized_live = normalize_grid_voltage(live_voltage)
+        if normalized_avg is not None:
+            avg_voltage_line = txt.get(
+                "avg_voltage_up", "⚡ Середня напруга: {voltage} В"
+            ).format(voltage=format_voltage_value(normalized_avg))
+        elif normalized_live is not None:
+            avg_voltage_line = txt.get(
+                "live_voltage_up", "⚡ Напруга мережі: {voltage} В"
+            ).format(voltage=format_voltage_value(normalized_live))
+
     # 3. Next event and Interval
     next_info = get_next_scheduled_event(event_time, look_for_light)
     wait_line = ""
@@ -829,6 +848,8 @@ def format_event_message(is_up, event_time, prev_event_time):
     if dev_line:
         msg += f"{dev_line}\n"
     msg += f"{dur_line}\n"
+    if avg_voltage_line:
+        msg += f"{avg_voltage_line}\n"
 
     msg += f"{wait_line}"
     if interval_line:

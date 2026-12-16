@@ -40,6 +40,11 @@ from app.reports.visual import (
     style_for_fact,
     style_for_plan,
 )
+from app.voltage_service import (
+    format_voltage_value,
+    get_daily_voltage_summary,
+    get_recent_average_voltage,
+)
 
 load_dotenv()
 
@@ -876,10 +881,17 @@ def get_latest_aqi(data_dir=DATA_DIR):
 
 
 def build_report_caption(
-    target_date, t_up, t_down, slots, now_time=None, is_final=False
+    target_date,
+    t_up,
+    t_down,
+    slots,
+    now_time=None,
+    is_final=False,
+    voltage_now_time=None,
 ):
     if now_time is None:
         now_time = get_now()
+    voltage_ref_time = voltage_now_time if voltage_now_time is not None else now_time
 
     is_today = target_date == now_time.date()
     effective_final = is_final or (not is_today)
@@ -953,6 +965,18 @@ def build_report_caption(
             ]
             caption += "\n\n🌫️ <b>Якість повітря (AQI):</b> " + ", ".join(aqi_parts)
 
+        voltage_summary = get_daily_voltage_summary(
+            target_date, voltage_ref_time, data_dir=DATA_DIR
+        )
+        if voltage_summary is not None:
+            avg_v = format_voltage_value(voltage_summary["avg_v"])
+            min_v = format_voltage_value(voltage_summary["min_v"])
+            max_v = format_voltage_value(voltage_summary["max_v"])
+            caption += (
+                f"\n\n⚡ <b>Напруга в мережі:</b> "
+                f"сер. {avg_v} В (мін. {min_v} В — макс. {max_v} В)"
+            )
+
         caption += f"\n\nЗафіксовано: {now_time.strftime('%H:%M')}"
 
     else:
@@ -1005,6 +1029,24 @@ def build_report_caption(
         latest_aqi, aqi_label = get_latest_aqi(DATA_DIR)
         if latest_aqi is not None:
             caption += f"\n🌫️ Повітря зараз: {aqi_label} (AQI {latest_aqi})"
+
+        # Current 10-minute average grid voltage indicator
+        avg_10m_v, _ = get_recent_average_voltage(
+            voltage_ref_time.timestamp(),
+            window_seconds=600,
+            data_dir=DATA_DIR,
+        )
+        if avg_10m_v is not None:
+            caption += f"\n⚡ Напруга (10 хв): ~{format_voltage_value(avg_10m_v)} В"
+        else:
+            daily_v = get_daily_voltage_summary(
+                target_date, voltage_ref_time, data_dir=DATA_DIR
+            )
+            if daily_v is not None:
+                caption += (
+                    f"\n⚡ Напруга (10 хв): відсутня "
+                    f"(сер. за добу ~{format_voltage_value(daily_v['avg_v'])} В)"
+                )
 
         caption += f"\n\nОновлено: {now_time.strftime('%H:%M')}"
 
@@ -1099,8 +1141,15 @@ if __name__ == "__main__":
     is_cleanup = "--cleanup" in sys.argv
     quiet_status = get_quiet_status()
 
+    actual_voltage_now = datetime.datetime.now(KYIV_TZ)
     caption, plan_up_sec_formatted, diff_hours, compliance_pct = build_report_caption(
-        target_date, t_up, t_down, slots, now, is_final=is_final
+        target_date,
+        t_up,
+        t_down,
+        slots,
+        now,
+        is_final=is_final,
+        voltage_now_time=actual_voltage_now,
     )
 
     if slots:
