@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.9.38] - 2026-12-17
+
+### Features & Telemetry
+- **Grid Voltage Telemetry Ingestion (`GET /api/push/{key}`):** Added validated optional `voltage` and `avg_voltage` query parameters (`[50.0, 350.0]` V) with fault-isolated storage in `app/voltage_service.py` (`voltage_history.json`, `fcntl.flock` + atomic `0600` writes, 14-day retention) so storage failures never abort heartbeats (#233, #234).
+- **Light Restoration Voltage Display:** Included `⚡ Середня напруга: ... В` (stabilization average) and `⚡ Напруга мережі: ... В` (live fallback) in `🟢 Світло з'явилося` Telegram notifications (`format_event_message`).
+- **10-Minute Rolling Voltage & Daily Summary:** Added live 10-minute average grid voltage (`⚡ Напруга (10 хв): ~... В`, or outage fallback) to `📊 Моніторинг за DD.MM.YYYY` using unfloored report time, and full-day voltage summary (`сер. / мін. / макс.`) to `📊 Підсумковий звіт за DD.MM.YYYY`.
+
 ## [3.9.37] - 2026-11-02
 
 ### Bug Fixes & Reliability

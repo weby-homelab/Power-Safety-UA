@@ -1,3 +1,16 @@
+# Release v3.9.38
+
+**Grid Voltage Telemetry, Light-Up Recovery Voltage & Daily Voltage Reporting (#233, #234)**
+
+## What's New & Fixed
+- **Grid Voltage Telemetry Ingestion:** Extended `GET /api/push/{key}` (and `/api/ping/{key}`) with optional `voltage` and `avg_voltage` query parameters validated strictly within `[50.0, 350.0]` V. Malformed or out-of-range parameters never fail heartbeat processing.
+- **Resilient Atomic Voltage History (`app/voltage_service.py`):** Persists readings into `voltage_history.json` under `fcntl.flock` with atomic `0600` replacement, 14-day retention pruning, strict read-failure protection (preserving existing history if disk reads fail), and isolated error handling inside `push_api`.
+- **Light Restoration Notifications (`app/light_service.py`):** Displays `⚡ Середня напруга: ... В` in `🟢 Світло з'явилося` messages when stabilization average voltage is supplied (and `⚡ Напруга мережі: ... В` when only a single live reading is provided).
+- **10-Minute Live Monitoring & Daily Summary (`app/reports/daily.py`):** Displays rolling 10-minute average grid voltage (`⚡ Напруга (10 хв): ~... В`, or outage fallback) in `📊 Моніторинг за DD.MM.YYYY` captions using unfloored evaluation timestamps, and summarizes daily grid voltage (`сер. ... В / мін. ... В / макс. ... В`) in finalized daily reports (`📊 Підсумковий звіт за DD.MM.YYYY`).
+- **Tests:** Added regression suite in `tests/test_voltage_reporting.py` covering validation, retention pruning, storage error isolation, recovery labels, unfloored rolling windows, and daily report summaries (`277 passed`).
+
+---
+
 # Release v3.9.37
 
 **Eliminate Duplicate Weekly Reports, Expand Telegram Upload Timeout & Enforce Atomic Replacement (#215)**
