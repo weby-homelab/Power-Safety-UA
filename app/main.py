@@ -18,6 +18,8 @@ from slowapi.errors import RateLimitExceeded
 import secrets
 import hashlib
 
+from typing import Optional
+
 from fastapi import (
     FastAPI,
     Request,
@@ -25,6 +27,7 @@ from fastapi import (
     BackgroundTasks,
     Header,
     Body,
+    Query,
 )
 from fastapi.responses import JSONResponse, FileResponse, PlainTextResponse, Response
 from fastapi.templating import Jinja2Templates
@@ -86,6 +89,10 @@ from app.models import (  # noqa: E402
     SafetyNetReactRequest,
     LogAddRequest,
     RestoreBackupRequest,
+)
+from app.voltage_service import (  # noqa: E402
+    normalize_grid_voltage,
+    record_voltage_sample_async,
 )
 
 
@@ -1548,6 +1555,8 @@ async def push_unsubscribe(request: Request, data: dict = Body(...)):
 async def push_api(
     key: str,
     background_tasks: BackgroundTasks,
+    voltage: Optional[str] = Query(default=None),
+    avg_voltage: Optional[str] = Query(default=None),
     x_secret_key: str = Header(None, alias="X-Secret-Key"),
 ):
     secret_key = x_secret_key or key
@@ -1560,6 +1569,8 @@ async def push_api(
         return JSONResponse({"status": "error", "msg": "invalid_key"}, status_code=403)
 
     current_time = time.time()
+    norm_voltage = normalize_grid_voltage(voltage)
+    norm_avg_voltage = normalize_grid_voltage(avg_voltage)
 
     async with state_mgr:
         await load_state()  # Reload to get latest changes from other workers
@@ -1568,6 +1579,12 @@ async def push_api(
         state["safety_net_pending"] = False  # Reset on heartbeat
         state["safety_net_sent_at"] = 0  # Reset on heartbeat
         state["safety_net_triggered_for"] = 0  # Reset on heartbeat
+        if norm_voltage is not None:
+            await record_voltage_sample_async(
+                norm_voltage, current_time, data_dir=DATA_DIR
+            )
+            state["last_voltage_v"] = norm_voltage
+            state["last_voltage_at"] = current_time
 
         # If we are already UP, we do nothing to the status
         if previous_status == "up":
@@ -1586,8 +1603,14 @@ async def push_api(
             if is_quiet:
                 logger.info("Quiet mode active: Skipping 'Light Up' Telegram message.")
             else:
+                restore_avg = (
+                    norm_avg_voltage if norm_avg_voltage is not None else norm_voltage
+                )
                 msg = format_event_message(
-                    True, current_time, state.get("went_down_at", 0)
+                    True,
+                    current_time,
+                    state.get("went_down_at", 0),
+                    avg_voltage=restore_avg,
                 )
                 background_tasks.add_task(_safe_send_telegram, msg)
                 background_tasks.add_task(
