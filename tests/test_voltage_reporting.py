@@ -214,3 +214,74 @@ def test_push_api_passes_avg_voltage_on_recovery_and_records_history(tmp_path):
         bad_resp = client.get("/api/push/valid_key?voltage=badvalue")
     assert bad_resp.status_code == 200
     assert len(json.loads(saved_file.read_text(encoding="utf-8"))) == 1
+
+
+def test_corrupted_history_is_preserved_and_storage_errors_do_not_break_push(tmp_path):
+    history_file = tmp_path / "voltage_history.json"
+    raw_corrupt = "{corrupt-retained-data"
+    history_file.write_text(raw_corrupt, encoding="utf-8")
+
+    # Failed read must NOT overwrite the existing history file
+    assert record_voltage_sample(220.0, 1797450000.0, data_dir=str(tmp_path)) is None
+    assert history_file.read_text(encoding="utf-8") == raw_corrupt
+
+    # Live voltage without avg_voltage must use live label, not stabilization average label
+    event_up_ts = datetime.datetime(2026, 10, 9, 9, 23, tzinfo=KYIV_TZ).timestamp()
+    mock_state = {
+        "secret_key": "valid_key",
+        "status": "down",
+        "went_down_at": event_up_ts - 600,
+        "quiet_status": "active",
+        "quiet_mode": "auto",
+    }
+    sent_messages = []
+    with (
+        patch("app.main.DATA_DIR", str(tmp_path)),
+        patch("app.main.state", mock_state),
+        patch("app.main.load_state", new=AsyncMock()),
+        patch("app.main.save_state", new=AsyncMock()) as mock_save,
+        patch("app.main.log_event", new=AsyncMock()),
+        patch("app.main.broadcast_state_update", new=AsyncMock()),
+        patch(
+            "app.main.record_voltage_sample_async",
+            side_effect=OSError("disk lock unwritable"),
+        ),
+        patch(
+            "app.main._safe_send_telegram",
+            side_effect=lambda msg: sent_messages.append(msg),
+        ),
+        patch("app.main._safe_send_push_notification", new=AsyncMock()),
+        patch("app.light_service.get_deviation_info", return_value=""),
+        patch("app.light_service.get_next_scheduled_event", return_value=None),
+        patch("app.light_service.get_config", return_value={"ui": {"text": {}}}),
+    ):
+        resp = client.get("/api/push/valid_key?voltage=231.2")
+
+    assert resp.status_code == 200
+    assert mock_state["status"] == "up"
+    assert "last_voltage_v" not in mock_state
+    mock_save.assert_awaited_once()
+    assert len(sent_messages) == 1
+    assert "⚡ Напруга мережі: 231.2 В" in sent_messages[0]
+    assert "Середня напруга" not in sent_messages[0]
+
+
+def test_unfloored_voltage_now_time_captures_post_boundary_recovery_sample(tmp_path):
+    target_date = datetime.date(2026, 12, 16)
+    floored_now = datetime.datetime(2026, 12, 16, 14, 20, 0, tzinfo=KYIV_TZ)
+    unfloored_now = datetime.datetime(2026, 12, 16, 14, 25, 10, tzinfo=KYIV_TZ)
+    record_voltage_sample(226.4, unfloored_now.timestamp(), data_dir=str(tmp_path))
+
+    with patch("app.reports.daily.DATA_DIR", str(tmp_path)):
+        caption_with_unfloored, *_ = build_report_caption(
+            target_date,
+            5 * 3600,
+            1 * 3600,
+            [True] * 48,
+            floored_now,
+            is_final=False,
+            voltage_now_time=unfloored_now,
+        )
+
+    assert "Оновлено: 14:20" in caption_with_unfloored
+    assert "⚡ Напруга (10 хв): ~226.4 В" in caption_with_unfloored

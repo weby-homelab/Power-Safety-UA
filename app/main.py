@@ -1580,11 +1580,16 @@ async def push_api(
         state["safety_net_sent_at"] = 0  # Reset on heartbeat
         state["safety_net_triggered_for"] = 0  # Reset on heartbeat
         if norm_voltage is not None:
-            await record_voltage_sample_async(
-                norm_voltage, current_time, data_dir=DATA_DIR
-            )
-            state["last_voltage_v"] = norm_voltage
-            state["last_voltage_at"] = current_time
+            try:
+                recorded_v = await record_voltage_sample_async(
+                    norm_voltage, current_time, data_dir=DATA_DIR
+                )
+            except OSError as exc:
+                logger.warning("voltage_telemetry_record_failed", error=str(exc))
+                recorded_v = None
+            if recorded_v is not None:
+                state["last_voltage_v"] = recorded_v
+                state["last_voltage_at"] = current_time
 
         # If we are already UP, we do nothing to the status
         if previous_status == "up":
@@ -1603,14 +1608,12 @@ async def push_api(
             if is_quiet:
                 logger.info("Quiet mode active: Skipping 'Light Up' Telegram message.")
             else:
-                restore_avg = (
-                    norm_avg_voltage if norm_avg_voltage is not None else norm_voltage
-                )
                 msg = format_event_message(
                     True,
                     current_time,
                     state.get("went_down_at", 0),
-                    avg_voltage=restore_avg,
+                    avg_voltage=norm_avg_voltage,
+                    live_voltage=norm_voltage,
                 )
                 background_tasks.add_task(_safe_send_telegram, msg)
                 background_tasks.add_task(

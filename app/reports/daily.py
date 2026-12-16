@@ -881,10 +881,17 @@ def get_latest_aqi(data_dir=DATA_DIR):
 
 
 def build_report_caption(
-    target_date, t_up, t_down, slots, now_time=None, is_final=False
+    target_date,
+    t_up,
+    t_down,
+    slots,
+    now_time=None,
+    is_final=False,
+    voltage_now_time=None,
 ):
     if now_time is None:
         now_time = get_now()
+    voltage_ref_time = voltage_now_time if voltage_now_time is not None else now_time
 
     is_today = target_date == now_time.date()
     effective_final = is_final or (not is_today)
@@ -959,7 +966,7 @@ def build_report_caption(
             caption += "\n\n🌫️ <b>Якість повітря (AQI):</b> " + ", ".join(aqi_parts)
 
         voltage_summary = get_daily_voltage_summary(
-            target_date, now_time, data_dir=DATA_DIR
+            target_date, voltage_ref_time, data_dir=DATA_DIR
         )
         if voltage_summary is not None:
             avg_v = format_voltage_value(voltage_summary["avg_v"])
@@ -1025,7 +1032,7 @@ def build_report_caption(
 
         # Current 10-minute average grid voltage indicator
         avg_10m_v, _ = get_recent_average_voltage(
-            now_time.timestamp(),
+            voltage_ref_time.timestamp(),
             window_seconds=600,
             data_dir=DATA_DIR,
         )
@@ -1033,7 +1040,7 @@ def build_report_caption(
             caption += f"\n⚡ Напруга (10 хв): ~{format_voltage_value(avg_10m_v)} В"
         else:
             daily_v = get_daily_voltage_summary(
-                target_date, now_time, data_dir=DATA_DIR
+                target_date, voltage_ref_time, data_dir=DATA_DIR
             )
             if daily_v is not None:
                 caption += (
@@ -1134,8 +1141,15 @@ if __name__ == "__main__":
     is_cleanup = "--cleanup" in sys.argv
     quiet_status = get_quiet_status()
 
+    actual_voltage_now = datetime.datetime.now(KYIV_TZ)
     caption, plan_up_sec_formatted, diff_hours, compliance_pct = build_report_caption(
-        target_date, t_up, t_down, slots, now, is_final=is_final
+        target_date,
+        t_up,
+        t_down,
+        slots,
+        now,
+        is_final=is_final,
+        voltage_now_time=actual_voltage_now,
     )
 
     if slots:

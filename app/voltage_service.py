@@ -68,11 +68,13 @@ def _parse_valid_entries(raw: Any) -> list[dict[str, float]]:
     return entries
 
 
-def load_voltage_history(data_dir: str = DATA_DIR) -> list[dict[str, float]]:
-    """Load validated, timestamp-sorted voltage samples from disk."""
+def _load_voltage_history_with_status(
+    data_dir: str = DATA_DIR,
+) -> tuple[list[dict[str, float]], bool]:
+    """Load voltage samples and report whether the source file read succeeded cleanly."""
     history_path, _ = _history_paths(data_dir)
     if not os.path.exists(history_path):
-        return []
+        return [], True
     try:
         with open(history_path, "r", encoding="utf-8") as handle:
             raw = json.load(handle)
@@ -80,8 +82,17 @@ def load_voltage_history(data_dir: str = DATA_DIR) -> list[dict[str, float]]:
         logger.warning(
             "Failed to load voltage history", path=history_path, error=str(exc)
         )
-        return []
-    return _parse_valid_entries(raw)
+        return [], False
+    if not isinstance(raw, list):
+        logger.warning("Invalid voltage history root type", path=history_path)
+        return [], False
+    return _parse_valid_entries(raw), True
+
+
+def load_voltage_history(data_dir: str = DATA_DIR) -> list[dict[str, float]]:
+    """Load validated, timestamp-sorted voltage samples from disk."""
+    entries, _ = _load_voltage_history_with_status(data_dir)
+    return entries
 
 
 def record_voltage_sample(
@@ -107,14 +118,14 @@ def record_voltage_sample(
     with open(lock_path, "a+", encoding="utf-8") as lock_file:
         fcntl.flock(lock_file, fcntl.LOCK_EX)
         try:
-            entries = [
-                entry
-                for entry in load_voltage_history(data_dir)
-                if entry["timestamp"] > cutoff
-            ]
+            existing, read_ok = _load_voltage_history_with_status(data_dir)
+            if not read_ok:
+                return None
+            entries = [entry for entry in existing if entry["timestamp"] > cutoff]
             entries.append({"timestamp": round(now_ts, 3), "voltage": normalized})
             entries.sort(key=lambda entry: entry["timestamp"])
-            StorageUtils.save_json_sync(history_path, entries)
+            if not StorageUtils.save_json_sync(history_path, entries):
+                return None
         finally:
             fcntl.flock(lock_file, fcntl.LOCK_UN)
 

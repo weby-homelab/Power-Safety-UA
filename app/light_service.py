@@ -755,7 +755,9 @@ def get_next_scheduled_event(event_time, look_for_light):
         return None
 
 
-def format_event_message(is_up, event_time, prev_event_time, avg_voltage=None):
+def format_event_message(
+    is_up, event_time, prev_event_time, avg_voltage=None, live_voltage=None
+):
     time_str = datetime.datetime.fromtimestamp(event_time, KYIV_TZ).strftime("%H:%M")
     cfg = get_config()
     txt = cfg.get("ui", {}).get("text", {})
@@ -812,11 +814,16 @@ def format_event_message(is_up, event_time, prev_event_time, avg_voltage=None):
 
     avg_voltage_line = ""
     if is_up:
-        normalized_voltage = normalize_grid_voltage(avg_voltage)
-        if normalized_voltage is not None:
+        normalized_avg = normalize_grid_voltage(avg_voltage)
+        normalized_live = normalize_grid_voltage(live_voltage)
+        if normalized_avg is not None:
             avg_voltage_line = txt.get(
                 "avg_voltage_up", "⚡ Середня напруга: {voltage} В"
-            ).format(voltage=format_voltage_value(normalized_voltage))
+            ).format(voltage=format_voltage_value(normalized_avg))
+        elif normalized_live is not None:
+            avg_voltage_line = txt.get(
+                "live_voltage_up", "⚡ Напруга мережі: {voltage} В"
+            ).format(voltage=format_voltage_value(normalized_live))
 
     # 3. Next event and Interval
     next_info = get_next_scheduled_event(event_time, look_for_light)
