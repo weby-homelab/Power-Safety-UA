@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.9.39] - 2026-12-17
+
+### Bug Fixes & Telemetry
+- **Whole-Volt Rounding & Unified Recovery Label:** Rounded formatted grid voltage values (`format_voltage_value`) to whole volts (`ROUND_HALF_UP`) across live monitoring (`⚡ Напруга (10 хв): ~215 В`), light restoration (`⚡ Напруга в мережі: 216 В`), and daily summaries (`сер. / мін. / макс.`), while unifying the `🟢 Світло з'явилося` label and migrating legacy default config keys (#236, #237).
+
 ## [3.9.38] - 2026-12-17
 
 ### Features & Telemetry
