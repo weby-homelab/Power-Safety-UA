@@ -41,7 +41,9 @@ from app.reports.visual import (
     style_for_plan,
 )
 from app.voltage_service import (
+    format_voltage_status_line,
     format_voltage_value,
+    get_daily_voltage_status,
     get_daily_voltage_summary,
     get_recent_average_voltage,
 )
@@ -972,8 +974,13 @@ def build_report_caption(
             avg_v = format_voltage_value(voltage_summary["avg_v"])
             min_v = format_voltage_value(voltage_summary["min_v"])
             max_v = format_voltage_value(voltage_summary["max_v"])
+            v_icon, v_label = get_daily_voltage_status(
+                voltage_summary["min_v"],
+                voltage_summary["max_v"],
+                voltage_summary["avg_v"],
+            )
             caption += (
-                f"\n\n⚡ <b>Напруга в мережі:</b> "
+                f"\n\n{v_icon} <b>{v_label}:</b> "
                 f"сер. {avg_v} В (мін. {min_v} В — макс. {max_v} В)"
             )
 
@@ -1037,7 +1044,7 @@ def build_report_caption(
             data_dir=DATA_DIR,
         )
         if avg_10m_v is not None:
-            caption += f"\n⚡ Напруга (10 хв): ~{format_voltage_value(avg_10m_v)} В"
+            caption += f"\n{format_voltage_status_line(avg_10m_v, suffix=' (10 хв)', approx=True)}"
         else:
             daily_v = get_daily_voltage_summary(
                 target_date, voltage_ref_time, data_dir=DATA_DIR
