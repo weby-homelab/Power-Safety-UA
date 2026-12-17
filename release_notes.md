@@ -1,3 +1,19 @@
+# Release v3.9.40
+
+**Human-Friendly Voltage Status Labels in Telegram Notifications (#239, #240)**
+
+## What's New & Fixed
+- **DSTU EN 50160 Voltage Classification (`app/voltage_service.py`):** Added `round_voltage_value`, `get_voltage_status`, `format_voltage_status_line`, and `get_daily_voltage_status` classifying whole-volt rounded readings into:
+  - `207–253 В`: `✅ Напруга в нормі: 220 В`
+  - `170–206 В`: `⚠️ Напруга нижче норми: 170 В`
+  - `254–265 В`: `⚠️ Напруга вище норми: 265 В`
+  - `<170 В` / `>265 В`: `✴️ Напруга критична: 105 В` / `292 В`
+- **Public Telegram Notifications (`app/light_service.py` & `app/reports/daily.py`):** Applied human-friendly status labels to `🟢 Світло з'явилося` recovery messages, 10-minute live `📊 Моніторинг` captions (`(10 хв)`), and finalized `📊 Підсумковий звіт` daily summaries (including `⚠️ Напруга нестабільна` when a day spans both below and above normal limits).
+- **Config Migration (`app/config_runtime.py`):** Cleared exact legacy default voltage templates (`avg_voltage_up` / `live_voltage_up`) so existing deployments automatically adopt dynamic status lines while keeping custom templates intact (now with `{icon}` and `{status}` placeholders).
+- **Tests:** Updated and expanded `tests/test_voltage_reporting.py` and `tests/test_config_icon_migration.py` (`306 passed`, 57.32% coverage).
+
+---
+
 # Release v3.9.39
 
 **Whole-Volt Telemetry Formatting & Unified Light-Up Voltage Label (#236, #237)**

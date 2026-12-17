@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.9.40] - 2026-12-18
+
+### Features & Telemetry
+- **Human-Friendly Voltage Status Labels (DSTU EN 50160):** Replaced technical grid voltage wording across public Telegram notifications (`🟢 Світло з'явилося`, 10-minute live `📊 Моніторинг`, and finalized `📊 Підсумковий звіт`) with clear status indicators classified on the whole-volt rounded value (`✅ Напруга в нормі: 220 В` for 207–253 V, `⚠️ Напруга нижче/вище норми` for 170–206 / 254–265 V, `⚠️ Напруга нестабільна` for mixed daily excursions, and `✴️ Напруга критична` for <170 or >265 V), while clearing legacy default templates via `migrate_legacy_icons()` (#239, #240).
+
 ## [3.9.39] - 2026-12-17
 
 ### Bug Fixes & Telemetry
