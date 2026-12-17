@@ -1,5 +1,8 @@
 # Changelog / Історія змін (Bilingual/Двомовний)
 
+## [v3.9.39] - 2026-12-17
+- **Округлення напруги та уніфікований підпис відновлення (#236, #237) (Whole-Volt Formatting & Unified Recovery Label):** Округлено відображення напруги в автоматичних повідомленнях до цілих вольт (`~215 В`, `216 В`, `сер. / мін. / макс.`) зі збереженням точності 0.1 В у сховищі `voltage_history.json`, уніфіковано рядок у сповіщенні `🟢 Світло з'явилося` до `⚡ Напруга в мережі: {voltage} В` і додано міграцію старих дефолтних ключів у `config_runtime.py`. / Rounded grid voltage formatting to whole volts across Telegram notifications and daily summaries while preserving 0.1 V precision in storage, unified the light-up label to `⚡ Напруга в мережі: {voltage} В`, and added legacy default config key migration.
+
 ## [v3.9.38] - 2026-12-17
 - **Телеметрія та звітність напруги мережі (#233, #234) (Grid Voltage Telemetry, Recovery Alerts & Daily Reports):** Додано прийом і валідацію опціональних параметрів `voltage` та `avg_voltage` (`[50.0, 350.0]` В) у `GET /api/push/{key}` з ізольованим від збоїв збереженням у `voltage_history.json` (`fcntl.flock`, атомарний запис `0600`, зберігання 14 діб). У сповіщеннях `🟢 Світло з'явилося` відображається середня напруга стабілізації; у 10-хвилинному живому моніторингу (`📊 Моніторинг за ...`) додано середню напругу за останні 10 хв; у добовому підсумковому звіті додано зведення (`сер. / мін. / макс.`). / Added validated `voltage` and `avg_voltage` ingestion on `/api/push/{key}` with fault-isolated storage in `voltage_history.json`, stabilization average voltage in `Light Up` notifications, 10-minute rolling average in live daily monitoring, and min/avg/max grid voltage summary in finalized daily reports.
 

@@ -1,3 +1,14 @@
+# Release v3.9.39
+
+**Whole-Volt Telemetry Formatting & Unified Light-Up Voltage Label (#236, #237)**
+
+## What's New & Fixed
+- **Whole-Volt Display (`app/voltage_service.py`):** Rounded `format_voltage_value` output to the nearest whole volt (`ROUND_HALF_UP`), so live monitoring (`⚡ Напруга (10 хв): ~215 В`), outage daily fallback, light restoration (`⚡ Напруга в мережі: 216 В`), and daily summaries (`сер. / мін. / макс.`) render cleanly without decimals while preserving 0.1 V precision in `voltage_history.json`.
+- **Unified Light Restoration Label (`app/light_service.py` & `app/config_runtime.py`):** Standardized `🟢 Світло з'явилося` notifications to `⚡ Напруга в мережі: {voltage} В` for both stabilization average (`avg_voltage`) and single live readings (`voltage`), and added automatic migration of exact legacy defaults (`avg_voltage_up` / `live_voltage_up`) while keeping custom text untouched.
+- **Tests:** Updated and expanded `tests/test_voltage_reporting.py` and `tests/test_config_icon_migration.py` (`279 passed`, 57.04% coverage).
+
+---
+
 # Release v3.9.38
 
 **Grid Voltage Telemetry, Light-Up Recovery Voltage & Daily Voltage Reporting (#233, #234)**
