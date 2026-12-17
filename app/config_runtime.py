@@ -74,12 +74,13 @@ def migrate_legacy_icons(cfg: dict) -> bool:
         ):
             text["dev_exact"] = "⌛ Точно за графіком"
             modified = True
-        for voltage_key, legacy_default in (
-            ("avg_voltage_up", "⚡ Середня напруга: {voltage} В"),
-            ("live_voltage_up", "⚡ Напруга мережі: {voltage} В"),
-        ):
-            if text.get(voltage_key) == legacy_default:
-                text[voltage_key] = "⚡ Напруга в мережі: {voltage} В"
+        for voltage_key in ("avg_voltage_up", "live_voltage_up"):
+            if text.get(voltage_key) in (
+                "⚡ Середня напруга: {voltage} В",
+                "⚡ Напруга мережі: {voltage} В",
+                "⚡ Напруга в мережі: {voltage} В",
+            ):
+                del text[voltage_key]
                 modified = True
 
     return modified

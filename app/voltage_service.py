@@ -20,6 +20,11 @@ MIN_VALID_GRID_VOLTAGE_V = 50.0
 MAX_VALID_GRID_VOLTAGE_V = 350.0
 DEFAULT_VOLTAGE_RETENTION_DAYS = 14
 
+VOLTAGE_CRITICAL_LOW_V = 170
+VOLTAGE_NORMAL_MIN_V = 207
+VOLTAGE_NORMAL_MAX_V = 253
+VOLTAGE_CRITICAL_HIGH_V = 265
+
 
 def normalize_grid_voltage(value: Any) -> float | None:
     """Validate and round grid voltage (V), returning None for invalid or off-grid readings."""
@@ -36,12 +41,54 @@ def normalize_grid_voltage(value: Any) -> float | None:
     return round(numeric, 1)
 
 
-def format_voltage_value(value: float) -> str:
-    """Format voltage rounded to the nearest whole volt."""
-    rounded = int(
+def round_voltage_value(value: float) -> int:
+    """Round voltage to the nearest whole volt using ROUND_HALF_UP."""
+    return int(
         Decimal(f"{float(value):.4f}").quantize(Decimal("1"), rounding=ROUND_HALF_UP)
     )
-    return str(rounded)
+
+
+def format_voltage_value(value: float) -> str:
+    """Format voltage rounded to the nearest whole volt."""
+    return str(round_voltage_value(value))
+
+
+def get_voltage_status(value: float) -> tuple[str, str]:
+    """Classify grid voltage by DSTU EN 50160 (230 V +/-10%) into (icon, label)."""
+    v = round_voltage_value(value)
+    if v < VOLTAGE_CRITICAL_LOW_V or v > VOLTAGE_CRITICAL_HIGH_V:
+        return ("✴️", "Напруга критична")
+    if v < VOLTAGE_NORMAL_MIN_V:
+        return ("⚠️", "Напруга нижче норми")
+    if v > VOLTAGE_NORMAL_MAX_V:
+        return ("⚠️", "Напруга вище норми")
+    return ("✅", "Напруга в нормі")
+
+
+def format_voltage_status_line(
+    value: float, *, suffix: str = "", approx: bool = False
+) -> str:
+    """Format human-friendly voltage status line for Telegram messages."""
+    icon, label = get_voltage_status(value)
+    prefix = "~" if approx else ""
+    return f"{icon} {label}{suffix}: {prefix}{format_voltage_value(value)} В"
+
+
+def get_daily_voltage_status(
+    min_v: float, max_v: float, avg_v: float
+) -> tuple[str, str]:
+    """Classify full-day min/max grid voltage range into (icon, label)."""
+    min_int = round_voltage_value(min_v)
+    max_int = round_voltage_value(max_v)
+    if min_int < VOLTAGE_CRITICAL_LOW_V or max_int > VOLTAGE_CRITICAL_HIGH_V:
+        return ("✴️", "Напруга критична")
+    if min_int < VOLTAGE_NORMAL_MIN_V and max_int > VOLTAGE_NORMAL_MAX_V:
+        return ("⚠️", "Напруга нестабільна")
+    if min_int < VOLTAGE_NORMAL_MIN_V:
+        return ("⚠️", "Напруга нижче норми")
+    if max_int > VOLTAGE_NORMAL_MAX_V:
+        return ("⚠️", "Напруга вище норми")
+    return ("✅", "Напруга в нормі")
 
 
 def _history_paths(data_dir: str = DATA_DIR) -> tuple[str, str]:

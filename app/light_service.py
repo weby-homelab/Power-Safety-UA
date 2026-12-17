@@ -43,7 +43,9 @@ from app.reports.delivery_state import (
     is_weekly_delivered,
 )
 from app.voltage_service import (
+    format_voltage_status_line,
     format_voltage_value,
+    get_voltage_status,
     normalize_grid_voltage,
 )
 
@@ -821,9 +823,16 @@ def format_event_message(
         )
         text_key = "avg_voltage_up" if normalized_avg is not None else "live_voltage_up"
         if voltage_value is not None:
-            avg_voltage_line = txt.get(
-                text_key, "⚡ Напруга в мережі: {voltage} В"
-            ).format(voltage=format_voltage_value(voltage_value))
+            custom_template = txt.get(text_key)
+            if custom_template:
+                icon, status = get_voltage_status(voltage_value)
+                avg_voltage_line = custom_template.format(
+                    voltage=format_voltage_value(voltage_value),
+                    icon=icon,
+                    status=status,
+                )
+            else:
+                avg_voltage_line = format_voltage_status_line(voltage_value)
 
     # 3. Next event and Interval
     next_info = get_next_scheduled_event(event_time, look_for_light)

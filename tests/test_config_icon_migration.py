@@ -101,8 +101,20 @@ def test_migrate_legacy_voltage_up_labels_only_when_exact_default():
         }
     }
     assert migrate_legacy_icons(cfg) is True
-    assert cfg["ui"]["text"]["avg_voltage_up"] == "⚡ Напруга в мережі: {voltage} В"
-    assert cfg["ui"]["text"]["live_voltage_up"] == "⚡ Напруга в мережі: {voltage} В"
+    assert "avg_voltage_up" not in cfg["ui"]["text"]
+    assert "live_voltage_up" not in cfg["ui"]["text"]
+
+    cfg_v39 = {
+        "ui": {
+            "text": {
+                "avg_voltage_up": "⚡ Напруга в мережі: {voltage} В",
+                "live_voltage_up": "⚡ Напруга в мережі: {voltage} В",
+            }
+        }
+    }
+    assert migrate_legacy_icons(cfg_v39) is True
+    assert "avg_voltage_up" not in cfg_v39["ui"]["text"]
+    assert "live_voltage_up" not in cfg_v39["ui"]["text"]
 
     custom_cfg = {
         "ui": {
