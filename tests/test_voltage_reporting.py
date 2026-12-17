@@ -37,7 +37,10 @@ def test_normalize_and_format_voltage_values():
     assert normalize_grid_voltage(221.44) == 221.4
     assert normalize_grid_voltage("220.0") == 220.0
     assert format_voltage_value(220.0) == "220"
-    assert format_voltage_value(221.4) == "221.4"
+    assert format_voltage_value(215.3) == "215"
+    assert format_voltage_value(215.5) == "216"
+    assert format_voltage_value(216.1) == "216"
+    assert format_voltage_value(221.4) == "221"
 
 
 def test_voltage_history_record_prune_and_aggregates(tmp_path):
@@ -103,7 +106,7 @@ def test_format_event_message_includes_avg_voltage_on_light_up():
         "🟢 <b>09:23 Світло з'явилося</b>\n"
         "⌛ На 6 хв раніше графіка\n"
         "❌ не було 3 г 12 хв\n"
-        "⚡ Середня напруга: 221.4 В\n"
+        "⚡ Напруга в мережі: 221 В\n"
         "🗓 Вимкнення через ~ 5 г 36 хв,\n"
         "⏱ (15:00-18:30)"
     )
@@ -121,8 +124,8 @@ def test_format_event_message_includes_avg_voltage_on_light_up():
         msg_down = format_event_message(
             False, event_up_ts, prev_down_ts, avg_voltage=221.4
         )
-    assert "Середня напруга" not in msg_zero
-    assert "Середня напруга" not in msg_down
+    assert "Напруга в мережі" not in msg_zero
+    assert "Напруга в мережі" not in msg_down
 
 
 def test_daily_report_captions_include_10m_and_daily_voltage_summary(tmp_path):
@@ -196,7 +199,7 @@ def test_push_api_passes_avg_voltage_on_recovery_and_records_history(tmp_path):
     assert mock_state["status"] == "up"
     assert mock_state["last_voltage_v"] == 221.5
     assert len(sent_messages) == 1
-    assert "⚡ Середня напруга: 220.4 В" in sent_messages[0]
+    assert "⚡ Напруга в мережі: 220 В" in sent_messages[0]
 
     saved_file = tmp_path / "voltage_history.json"
     assert saved_file.is_file()
@@ -262,7 +265,7 @@ def test_corrupted_history_is_preserved_and_storage_errors_do_not_break_push(tmp
     assert "last_voltage_v" not in mock_state
     mock_save.assert_awaited_once()
     assert len(sent_messages) == 1
-    assert "⚡ Напруга мережі: 231.2 В" in sent_messages[0]
+    assert "⚡ Напруга в мережі: 231 В" in sent_messages[0]
     assert "Середня напруга" not in sent_messages[0]
 
 
@@ -284,4 +287,71 @@ def test_unfloored_voltage_now_time_captures_post_boundary_recovery_sample(tmp_p
         )
 
     assert "Оновлено: 14:20" in caption_with_unfloored
-    assert "⚡ Напруга (10 хв): ~226.4 В" in caption_with_unfloored
+    assert "⚡ Напруга (10 хв): ~226 В" in caption_with_unfloored
+
+
+def test_voltage_reports_round_fractional_values_to_whole_volts(tmp_path):
+    target_date = datetime.date(2026, 12, 17)
+    now_live = datetime.datetime(2026, 12, 17, 10, 40, 0, tzinfo=KYIV_TZ)
+    sample_time = datetime.datetime(2026, 12, 17, 10, 47, 8, tzinfo=KYIV_TZ)
+
+    record_voltage_sample(
+        209.3,
+        datetime.datetime(2026, 12, 17, 6, 55, 0, tzinfo=KYIV_TZ).timestamp(),
+        data_dir=str(tmp_path),
+    )
+    record_voltage_sample(
+        228.1,
+        datetime.datetime(2026, 12, 17, 7, 11, 0, tzinfo=KYIV_TZ).timestamp(),
+        data_dir=str(tmp_path),
+    )
+    record_voltage_sample(215.3, sample_time.timestamp(), data_dir=str(tmp_path))
+
+    with patch("app.reports.daily.DATA_DIR", str(tmp_path)):
+        caption_live, *_ = build_report_caption(
+            target_date,
+            7 * 3600 + 12 * 60,
+            3 * 3600 + 28 * 60,
+            [True] * 48,
+            now_live,
+            is_final=False,
+            voltage_now_time=sample_time,
+        )
+        caption_final, *_ = build_report_caption(
+            target_date,
+            18 * 3600,
+            6 * 3600,
+            [True] * 48,
+            sample_time,
+            is_final=True,
+            voltage_now_time=sample_time,
+        )
+
+    assert "⚡ Напруга (10 хв): ~215 В" in caption_live
+    assert (
+        "⚡ <b>Напруга в мережі:</b> сер. 218 В (мін. 209 В — макс. 228 В)"
+        in caption_final
+    )
+
+    with (
+        patch("app.light_service.get_deviation_info", return_value=""),
+        patch("app.light_service.get_next_scheduled_event", return_value=None),
+        patch("app.light_service.get_config", return_value={"ui": {"text": {}}}),
+    ):
+        msg_avg = format_event_message(
+            True,
+            sample_time.timestamp(),
+            sample_time.timestamp() - 3600,
+            avg_voltage=216.1,
+            live_voltage=215.3,
+        )
+        msg_live = format_event_message(
+            True,
+            sample_time.timestamp(),
+            sample_time.timestamp() - 3600,
+            avg_voltage=None,
+            live_voltage=215.3,
+        )
+
+    assert "⚡ Напруга в мережі: 216 В" in msg_avg
+    assert "⚡ Напруга в мережі: 215 В" in msg_live

@@ -1,5 +1,6 @@
 import asyncio
 import datetime
+from decimal import ROUND_HALF_UP, Decimal
 import fcntl
 import json
 import math
@@ -36,9 +37,11 @@ def normalize_grid_voltage(value: Any) -> float | None:
 
 
 def format_voltage_value(value: float) -> str:
-    """Format voltage cleanly without trailing .0 on exact integers."""
-    formatted = f"{float(value):.1f}"
-    return formatted.rstrip("0").rstrip(".")
+    """Format voltage rounded to the nearest whole volt."""
+    rounded = int(
+        Decimal(f"{float(value):.4f}").quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    )
+    return str(rounded)
 
 
 def _history_paths(data_dir: str = DATA_DIR) -> tuple[str, str]:
