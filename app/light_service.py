@@ -816,14 +816,14 @@ def format_event_message(
     if is_up:
         normalized_avg = normalize_grid_voltage(avg_voltage)
         normalized_live = normalize_grid_voltage(live_voltage)
-        if normalized_avg is not None:
+        voltage_value = (
+            normalized_avg if normalized_avg is not None else normalized_live
+        )
+        text_key = "avg_voltage_up" if normalized_avg is not None else "live_voltage_up"
+        if voltage_value is not None:
             avg_voltage_line = txt.get(
-                "avg_voltage_up", "⚡ Середня напруга: {voltage} В"
-            ).format(voltage=format_voltage_value(normalized_avg))
-        elif normalized_live is not None:
-            avg_voltage_line = txt.get(
-                "live_voltage_up", "⚡ Напруга мережі: {voltage} В"
-            ).format(voltage=format_voltage_value(normalized_live))
+                text_key, "⚡ Напруга в мережі: {voltage} В"
+            ).format(voltage=format_voltage_value(voltage_value))
 
     # 3. Next event and Interval
     next_info = get_next_scheduled_event(event_time, look_for_light)

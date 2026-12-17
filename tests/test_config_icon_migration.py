@@ -89,3 +89,31 @@ def test_get_config_triggers_migration_and_save():
             == "🔴  <b>{time} Світло зникло</b>"
         )
     invalidate_config_cache()
+
+
+def test_migrate_legacy_voltage_up_labels_only_when_exact_default():
+    cfg = {
+        "ui": {
+            "text": {
+                "avg_voltage_up": "⚡ Середня напруга: {voltage} В",
+                "live_voltage_up": "⚡ Напруга мережі: {voltage} В",
+            }
+        }
+    }
+    assert migrate_legacy_icons(cfg) is True
+    assert cfg["ui"]["text"]["avg_voltage_up"] == "⚡ Напруга в мережі: {voltage} В"
+    assert cfg["ui"]["text"]["live_voltage_up"] == "⚡ Напруга в мережі: {voltage} В"
+
+    custom_cfg = {
+        "ui": {
+            "text": {
+                "avg_voltage_up": "🔌 Власна напруга: {voltage} В",
+                "live_voltage_up": "🔌 Власний лайв: {voltage} В",
+            }
+        }
+    }
+    assert migrate_legacy_icons(custom_cfg) is False
+    assert (
+        custom_cfg["ui"]["text"]["avg_voltage_up"] == "🔌 Власна напруга: {voltage} В"
+    )
+    assert custom_cfg["ui"]["text"]["live_voltage_up"] == "🔌 Власний лайв: {voltage} В"
