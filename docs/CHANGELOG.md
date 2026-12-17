@@ -1,5 +1,8 @@
 # Changelog / Історія змін (Bilingual/Двомовний)
 
+## [v3.9.40] - 2026-12-18
+- **Зрозумілі статуси напруги в Telegram-повідомленнях за ДСТУ EN 50160 (#239, #240) (Human-Friendly Voltage Status Labels):** Замінено технічне формулювання напруги в усіх публічних Telegram-сповіщеннях (`🟢 Світло з'явилося`, 10-хвилинний моніторинг та підсумковий добовий звіт) на зрозумілі статуси за ДСТУ EN 50160 (230 В ±10%, класифікація за округленим цілим значенням): `✅ Напруга в нормі` (207–253 В), `⚠️ Напруга нижче/вище норми` (170–206 / 254–265 В), `⚠️ Напруга нестабільна` (коливання в обидва боки за добу) та `✴️ Напруга критична` (<170 або >265 В), з автоочищенням старих дефолтних шаблонів у `config_runtime.py`. / Replaced technical voltage labels across public Telegram messages (light restoration, 10-min live monitoring, and daily summary) with DSTU EN 50160 status indicators (`✅ Напруга в нормі`, `⚠️ Напруга нижче/вище норми`, `⚠️ Напруга нестабільна`, `✴️ Напруга критична`) and legacy default config migration.
+
 ## [v3.9.39] - 2026-12-17
 - **Округлення напруги та уніфікований підпис відновлення (#236, #237) (Whole-Volt Formatting & Unified Recovery Label):** Округлено відображення напруги в автоматичних повідомленнях до цілих вольт (`~215 В`, `216 В`, `сер. / мін. / макс.`) зі збереженням точності 0.1 В у сховищі `voltage_history.json`, уніфіковано рядок у сповіщенні `🟢 Світло з'явилося` до `⚡ Напруга в мережі: {voltage} В` і додано міграцію старих дефолтних ключів у `config_runtime.py`. / Rounded grid voltage formatting to whole volts across Telegram notifications and daily summaries while preserving 0.1 V precision in storage, unified the light-up label to `⚡ Напруга в мережі: {voltage} В`, and added legacy default config key migration.
 
