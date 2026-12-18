@@ -1168,7 +1168,14 @@
                     setVal('cfg-lat', config.sources.air_quality.lat);
                     setVal('cfg-lon', config.sources.air_quality.lon);
                 }
-                setVal('cfg-alert-location', (config.sources && config.sources.air_raid && config.sources.air_raid.location) || 'kyiv');
+                {
+                    // Normalize like the backend (trim + lowercase); unsupported values fall back to kyiv.
+                    const rawAlertLocation = (config.sources && config.sources.air_raid && config.sources.air_raid.location) || '';
+                    const alertLocation = String(rawAlertLocation).trim().toLowerCase();
+                    const alertSelect = document.getElementById('cfg-alert-location');
+                    const supportedAlertLocations = alertSelect ? Array.from(alertSelect.options, (o) => o.value) : [];
+                    setVal('cfg-alert-location', supportedAlertLocations.includes(alertLocation) ? alertLocation : 'kyiv');
+                }
 
                 // Advanced settings
                 if (config.advanced) {
