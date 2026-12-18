@@ -109,6 +109,8 @@ class AppState(BaseModel):
     last_schedule_hash: Optional[str] = None
     alert_start_time: Optional[float] = None
     alert_start_times: Dict[str, float] = Field(default_factory=dict)
+    # Alert location preset the stored alert state belongs to (None = legacy Kyiv).
+    alert_location: Optional[str] = None
 
 
 class ScheduleDay(BaseModel):

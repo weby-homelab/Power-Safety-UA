@@ -1245,6 +1245,7 @@ def get_nearest_schedule_switch(event_time, target_is_up):
 # targets the surrounding oblast/raions.
 ALERT_LOCATIONS = {
     "kyiv": {
+        "key": "kyiv",
         "label": "м. Київ",
         "label_en": "Kyiv",
         "city_names": {"київ", "м. київ"},
@@ -1263,6 +1264,7 @@ ALERT_LOCATIONS = {
         ),
     },
     "dnipro": {
+        "key": "dnipro",
         "label": "м. Дніпро",
         "label_en": "Dnipro",
         "city_names": {"дніпро", "м. дніпро"},
@@ -1502,6 +1504,7 @@ def _alert_result(
         "location": location,
         "area": preset["label"],
         "area_en": preset["label_en"],
+        "location_key": preset["key"],
     }
     if source:
         result["source"] = source
@@ -1688,6 +1691,7 @@ def get_air_raid_alert():
         "location": "Невідомо",
         "area": preset["label"],
         "area_en": preset["label_en"],
+        "location_key": location_key,
     }
 
 
@@ -2113,6 +2117,47 @@ async def _alerts_loop_iteration():
             elif state.get("alert_status") == "warning":
                 old_types.add(ALERT_TYPE_YELLOW)
 
+        # Stored alert state belongs to one location. If the configured city
+        # changed, the previous city's open levels must not be inherited by the
+        # new one: close them silently in history and start from a clean state.
+        location_key = current_alert.get("location_key") or DEFAULT_ALERT_LOCATION
+        stored_location = state.get("alert_location") or DEFAULT_ALERT_LOCATION
+        location_changed = stored_location != location_key
+        if location_changed:
+            logger.info(
+                "air_raid_location_changed",
+                old_location=stored_location,
+                new_location=location_key,
+                closed_types=sorted(old_types),
+            )
+            if old_types:
+                switch_dt = datetime.datetime.now(KYIV_TZ)
+                switch_log = await StorageUtils.load_json_async(
+                    os.path.join(DATA_DIR, "air_raid_log.json"), default=[]
+                )
+                if not isinstance(switch_log, list):
+                    switch_log = []
+                last_events = _last_typed_alert_events(switch_log)
+                for alert_type in (ALERT_TYPE_YELLOW, ALERT_TYPE_RED):
+                    if last_events.get(alert_type) == "active":
+                        switch_log.append(
+                            {
+                                "timestamp": switch_dt.timestamp(),
+                                "event": "clear",
+                                "alert_type": alert_type,
+                                "date_str": switch_dt.strftime("%Y-%m-%d %H:%M:%S"),
+                                "reason": "location_change",
+                            }
+                        )
+                if not await StorageUtils.save_json_async(
+                    os.path.join(DATA_DIR, "air_raid_log.json"), switch_log[-1000:]
+                ):
+                    logger.error("air_raid_history_save_failed")
+                    return
+            old_types = set()
+            state["alert_start_times"] = {}
+            state["alert_start_time"] = None
+
         old_type = (
             ALERT_TYPE_RED
             if ALERT_TYPE_RED in old_types
@@ -2132,7 +2177,12 @@ async def _alerts_loop_iteration():
             history_sync_types = _typed_alert_history_sync_types(
                 new_types, _last_typed_alert_events(log_data)
             )
-        if not changed_types and not history_sync_types and old_type == new_type:
+        if (
+            not changed_types
+            and not history_sync_types
+            and old_type == new_type
+            and not location_changed
+        ):
             return
         has_transition = bool(changed_types or history_sync_types)
 
@@ -2348,6 +2398,7 @@ async def _alerts_loop_iteration():
         state["alert_types"] = sorted(new_types)
         state["alert_city"] = bool(current_alert.get("city"))
         state["alert_region"] = bool(current_alert.get("region"))
+        state["alert_location"] = location_key
         if not await save_state():
             logger.error("air_raid_state_save_failed")
             return
