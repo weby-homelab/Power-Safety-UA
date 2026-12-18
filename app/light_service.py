@@ -1257,6 +1257,7 @@ ALERT_LOCATIONS = {
         "region_uids": {"14"},
         "region_loi": {"8"},
         "legacy_city_keys": ("м. Київ", "Київ"),
+        "legacy_city_coverage": True,
         "legacy_region_keys": (
             "Київська область",
             "Київська",
@@ -1283,6 +1284,8 @@ ALERT_LOCATIONS = {
         # JAAM / Ubilling publish Dnipropetrovsk only at oblast level, so a
         # legacy oblast alert is reported as a region alert, not a city one.
         "legacy_city_keys": ("м. Дніпро", "Дніпро"),
+        # Without a city key the legacy feeds cannot prove the city is clear.
+        "legacy_city_coverage": False,
         "legacy_region_keys": (
             "Дніпропетровська область",
             "Дніпропетровська",
@@ -1618,6 +1621,22 @@ def parse_alert_states(states, enabled_key, location_key=None):
     region_data = _first_state(states, preset["legacy_region_keys"])
     is_alert_city = bool(city_data.get(enabled_key, False))
     is_alert_region = bool(region_data.get(enabled_key, False))
+    if not city_data and not preset["legacy_city_coverage"]:
+        # The feed has no entry for this city, so "no alert" would be a guess.
+        # Report unknown (keeps the current alert state) rather than a false
+        # all-clear; the region flag is still informative.
+        return {
+            "city": False,
+            "region": is_alert_region,
+            "status": "unknown",
+            "type": "unknown",
+            "types": [],
+            "location": "Невідомо",
+            "area": preset["label"],
+            "area_en": preset["label_en"],
+            "location_key": preset["key"],
+            "source": "legacy-alert-api",
+        }
     levels = {ALERT_TYPE_RED} if is_alert_city else set()
     return _alert_result(
         city=is_alert_city,
@@ -1736,6 +1755,31 @@ def _last_typed_alert_events(log_data):
         if alert_type not in last_events:
             last_events[alert_type] = item.get("event")
     return last_events
+
+
+def _open_alert_types_in_history(log_data):
+    """Return alert levels left open in history, read the way reports read it.
+
+    Mirrors app.reports.common.get_alert_intervals: events are ordered by
+    timestamp and legacy entries without ``alert_type`` count as red.
+    """
+    open_types = set()
+    events = [
+        item
+        for item in (log_data if isinstance(log_data, list) else [])
+        if isinstance(item, dict)
+        and isinstance(item.get("timestamp"), (int, float))
+        and item.get("event") in ("active", "clear")
+    ]
+    for item in sorted(events, key=lambda item: item["timestamp"]):
+        alert_type = item.get("alert_type", ALERT_TYPE_RED)
+        if alert_type not in (ALERT_TYPE_YELLOW, ALERT_TYPE_RED):
+            continue
+        if item["event"] == "active":
+            open_types.add(alert_type)
+        else:
+            open_types.discard(alert_type)
+    return open_types
 
 
 def _typed_alert_history_sync_types(active_types, last_events):
@@ -2123,37 +2167,41 @@ async def _alerts_loop_iteration():
         location_key = current_alert.get("location_key") or DEFAULT_ALERT_LOCATION
         stored_location = state.get("alert_location") or DEFAULT_ALERT_LOCATION
         location_changed = stored_location != location_key
+        location_history_closed = False
         if location_changed:
+            # Reconcile history independently of the stored levels: state and
+            # history can disagree (e.g. a failed state save, legacy entries).
+            switch_dt = datetime.datetime.now(KYIV_TZ)
+            switch_log = await StorageUtils.load_json_async(
+                os.path.join(DATA_DIR, "air_raid_log.json"), default=[]
+            )
+            if not isinstance(switch_log, list):
+                switch_log = []
+            open_history_types = _open_alert_types_in_history(switch_log)
             logger.info(
                 "air_raid_location_changed",
                 old_location=stored_location,
                 new_location=location_key,
-                closed_types=sorted(old_types),
+                closed_types=sorted(old_types | open_history_types),
             )
-            if old_types:
-                switch_dt = datetime.datetime.now(KYIV_TZ)
-                switch_log = await StorageUtils.load_json_async(
-                    os.path.join(DATA_DIR, "air_raid_log.json"), default=[]
-                )
-                if not isinstance(switch_log, list):
-                    switch_log = []
-                last_events = _last_typed_alert_events(switch_log)
-                for alert_type in (ALERT_TYPE_YELLOW, ALERT_TYPE_RED):
-                    if last_events.get(alert_type) == "active":
-                        switch_log.append(
-                            {
-                                "timestamp": switch_dt.timestamp(),
-                                "event": "clear",
-                                "alert_type": alert_type,
-                                "date_str": switch_dt.strftime("%Y-%m-%d %H:%M:%S"),
-                                "reason": "location_change",
-                            }
-                        )
+            for alert_type in (ALERT_TYPE_YELLOW, ALERT_TYPE_RED):
+                if alert_type in open_history_types:
+                    switch_log.append(
+                        {
+                            "timestamp": switch_dt.timestamp(),
+                            "event": "clear",
+                            "alert_type": alert_type,
+                            "date_str": switch_dt.strftime("%Y-%m-%d %H:%M:%S"),
+                            "reason": "location_change",
+                        }
+                    )
+            if open_history_types:
                 if not await StorageUtils.save_json_async(
                     os.path.join(DATA_DIR, "air_raid_log.json"), switch_log[-1000:]
                 ):
                     logger.error("air_raid_history_save_failed")
                     return
+                location_history_closed = True
             old_types = set()
             state["alert_start_times"] = {}
             state["alert_start_time"] = None
@@ -2184,7 +2232,9 @@ async def _alerts_loop_iteration():
             and not location_changed
         ):
             return
-        has_transition = bool(changed_types or history_sync_types)
+        has_transition = bool(
+            changed_types or history_sync_types or location_history_closed
+        )
 
         now_dt = datetime.datetime.now(KYIV_TZ)
         time_str = now_dt.strftime("%H:%M")
