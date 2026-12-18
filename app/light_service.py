@@ -1236,7 +1236,82 @@ def get_nearest_schedule_switch(event_time, target_is_up):
         return None
 
 
-def _alert_location(record):
+# Air-raid alert locations. Each preset describes how one city and its
+# surrounding area appear in the three alert feeds:
+#   * Alerts.in.ua (typed, v3 compact): display names, location uids ("luid"),
+#     raion uids ("lruid") and the compact oblast index ("loi");
+#   * JAAM / Ubilling (legacy): keys of the "states" map.
+# A record is "city" when it targets the city itself, "region" when it only
+# targets the surrounding oblast/raions.
+ALERT_LOCATIONS = {
+    "kyiv": {
+        "label": "м. Київ",
+        "label_en": "Kyiv",
+        "city_names": {"київ", "м. київ"},
+        "city_uids": {"31"},
+        # Hromada-level names that count as the city only inside these raions.
+        "city_hromada_names": set(),
+        "city_raion_uids": set(),
+        "region_names": ("київська область", "(київська"),
+        "region_uids": {"14"},
+        "region_loi": {"8"},
+        "legacy_city_keys": ("м. Київ", "Київ"),
+        "legacy_region_keys": (
+            "Київська область",
+            "Київська",
+            "Київська обл.",
+        ),
+    },
+    "dnipro": {
+        "label": "м. Дніпро",
+        "label_en": "Dnipro",
+        "city_names": {"дніпро", "м. дніпро"},
+        # 44 = Дніпровський район (the city of Dnipro lies in it).
+        "city_uids": {"44"},
+        "city_hromada_names": {"дніпровська"},
+        "city_raion_uids": {"44"},
+        "region_names": (
+            "дніпропетровська область",
+            "(дніпропетровська",
+        ),
+        # 9 = Дніпропетровська область (Alerts.in.ua location uid).
+        "region_uids": {"9"},
+        # 5 = Дніпропетровська область in the v3 compact "loi" index.
+        "region_loi": {"5"},
+        # JAAM / Ubilling publish Dnipropetrovsk only at oblast level, so a
+        # legacy oblast alert is reported as a region alert, not a city one.
+        "legacy_city_keys": ("м. Дніпро", "Дніпро"),
+        "legacy_region_keys": (
+            "Дніпропетровська область",
+            "Дніпропетровська",
+            "Дніпропетровська обл.",
+        ),
+    },
+}
+DEFAULT_ALERT_LOCATION = "kyiv"
+
+
+def get_alert_location_key():
+    """Return the configured air-raid alert location (sources.air_raid.location)."""
+    try:
+        cfg = get_config() or {}
+        key = (
+            str(cfg.get("sources", {}).get("air_raid", {}).get("location", ""))
+            .strip()
+            .lower()
+        )
+    except Exception:
+        key = ""
+    return key if key in ALERT_LOCATIONS else DEFAULT_ALERT_LOCATION
+
+
+def _alert_preset(location_key=None):
+    key = location_key if location_key in ALERT_LOCATIONS else None
+    return ALERT_LOCATIONS[key or get_alert_location_key()]
+
+
+def _alert_location(record, preset=None):
+    preset = preset or _alert_preset()
     location = (
         record.get("location_title")
         or record.get("location_name")
@@ -1246,18 +1321,25 @@ def _alert_location(record):
     )
     location = re.sub(r"^[^\wА-Яа-яІіЇїЄєҐґ]+", "", str(location)).strip()
     normalized = location.lower().replace("обл.", "область")
+    raion_uid = record.get("location_raion_uid") or record.get("lruid")
 
-    if normalized in {"київ", "м. київ"}:
+    if normalized in preset["city_names"]:
         return "city"
-    if "київська область" in normalized or "(київська" in normalized:
+    if normalized in preset["city_hromada_names"] and (
+        str(raion_uid) in preset["city_raion_uids"]
+    ):
+        return "city"
+    if any(marker in normalized for marker in preset["region_names"]):
         return "region"
 
     # Compact Alerts.in.ua records can omit the display name. These identifiers
     # are only a fallback; named locations remain the primary classification.
     location_uid = record.get("location_uid") or record.get("luid")
-    if str(location_uid) == "31":
+    if str(location_uid) in preset["city_uids"]:
         return "city"
-    if str(record.get("location_oblast") or record.get("loi")) == "8":
+    if str(location_uid) in preset["region_uids"]:
+        return "region"
+    if str(record.get("location_oblast") or record.get("loi")) in preset["region_loi"]:
         return "region"
     return None
 
@@ -1390,7 +1472,9 @@ def _alert_result(
     location=None,
     source=None,
     explicit_yellow=False,
+    preset=None,
 ):
+    preset = preset or _alert_preset()
     levels = set(levels or [])
     types = [
         alert_type
@@ -1408,7 +1492,7 @@ def _alert_result(
         "clear": "clear",
     }[effective_type]
     if location is None:
-        location = "м. Київ" if city else "Тривоги немає"
+        location = preset["label"] if city else "Тривоги немає"
     result = {
         "city": bool(city),
         "region": bool(region),
@@ -1416,6 +1500,8 @@ def _alert_result(
         "type": effective_type,
         "types": types,
         "location": location,
+        "area": preset["label"],
+        "area_en": preset["label_en"],
     }
     if source:
         result["source"] = source
@@ -1424,8 +1510,9 @@ def _alert_result(
     return result
 
 
-def parse_typed_alerts(records, current_time=None):
+def parse_typed_alerts(records, current_time=None, location_key=None):
     """Normalize Alerts.in.ua active records into dashboard-level states."""
+    preset = _alert_preset(location_key)
     if not isinstance(records, list) or any(
         not isinstance(record, dict) for record in records
     ):
@@ -1488,7 +1575,7 @@ def parse_typed_alerts(records, current_time=None):
             if age > max_age or (s_val - now_s) > 3600:
                 continue
 
-        location_type = _alert_location(record)
+        location_type = _alert_location(record, preset)
         alert_type = _alert_level(record)
         if location_type is None or alert_type is None:
             continue
@@ -1499,7 +1586,7 @@ def parse_typed_alerts(records, current_time=None):
 
     levels = set(city_levels)
     if ALERT_TYPE_RED in city_levels or ALERT_TYPE_YELLOW in city_levels:
-        location = "м. Київ"
+        location = preset["label"]
     else:
         location = "Тривоги немає"
     return _alert_result(
@@ -1509,18 +1596,23 @@ def parse_typed_alerts(records, current_time=None):
         location=location,
         source="alerts.in.ua",
         explicit_yellow=city_explicit_yellow,
+        preset=preset,
     )
 
 
-def parse_alert_states(states, enabled_key):
+def _first_state(states, keys):
+    for key in keys:
+        data = states.get(key)
+        if data:
+            return data
+    return {}
+
+
+def parse_alert_states(states, enabled_key, location_key=None):
     """Normalize legacy JAAM/Ubilling state maps as official red alerts."""
-    city_data = states.get("м. Київ") or states.get("Київ") or {}
-    region_data = (
-        states.get("Київська область")
-        or states.get("Київська")
-        or states.get("Київська обл.")
-        or {}
-    )
+    preset = _alert_preset(location_key)
+    city_data = _first_state(states, preset["legacy_city_keys"])
+    region_data = _first_state(states, preset["legacy_region_keys"])
     is_alert_city = bool(city_data.get(enabled_key, False))
     is_alert_region = bool(region_data.get(enabled_key, False))
     levels = {ALERT_TYPE_RED} if is_alert_city else set()
@@ -1528,18 +1620,23 @@ def parse_alert_states(states, enabled_key):
         city=is_alert_city,
         region=is_alert_region,
         levels=levels,
-        location="м. Київ" if is_alert_city else "Тривоги немає",
+        location=preset["label"] if is_alert_city else "Тривоги немає",
         source="legacy-alert-api",
+        preset=preset,
     )
 
 
 def get_air_raid_alert():
+    location_key = get_alert_location_key()
+    preset = ALERT_LOCATIONS[location_key]
     try:
         response = requests.get(TYPED_ALERTS_API_URL, timeout=5)
         if response.status_code == 200:
             payload = response.json()
             if isinstance(payload, dict) and isinstance(payload.get("alerts"), list):
-                result = parse_typed_alerts(payload["alerts"])
+                result = parse_typed_alerts(
+                    payload["alerts"], location_key=location_key
+                )
                 if result is not None:
                     # If typed feed did not detect city red alert:
                     # If typed feed has an explicit yellow alert, preserve it.
@@ -1552,7 +1649,9 @@ def get_air_raid_alert():
                             jaam_resp = requests.get(JAAM_ALERTS_API_URL, timeout=3)
                             if jaam_resp.status_code == 200:
                                 jaam_data = jaam_resp.json().get("states", {})
-                                jaam_res = parse_alert_states(jaam_data, "enabled")
+                                jaam_res = parse_alert_states(
+                                    jaam_data, "enabled", location_key=location_key
+                                )
                                 if jaam_res["city"]:
                                     return jaam_res
                         except Exception as jaam_err:
@@ -1567,7 +1666,7 @@ def get_air_raid_alert():
             payload = response.json()
             states = payload.get("states", {})
             if isinstance(states, dict):
-                return parse_alert_states(states, "enabled")
+                return parse_alert_states(states, "enabled", location_key=location_key)
     except Exception as e:
         logger.warning(f"Failed to fetch alerts from primary JAAM API: {e}")
 
@@ -1577,7 +1676,7 @@ def get_air_raid_alert():
             payload = response.json()
             states = payload.get("states", {})
             if isinstance(states, dict):
-                return parse_alert_states(states, "alertnow")
+                return parse_alert_states(states, "alertnow", location_key=location_key)
     except Exception as e:
         logger.error(f"Error fetching alerts from fallback Ubilling API: {e}")
     return {
@@ -1587,6 +1686,8 @@ def get_air_raid_alert():
         "type": "unknown",
         "types": [],
         "location": "Невідомо",
+        "area": preset["label"],
+        "area_en": preset["label_en"],
     }
 
 
@@ -2172,7 +2273,8 @@ async def _alerts_loop_iteration():
                     pending_message = format_air_raid_start_message(
                         top_new,
                         time_str,
-                        current_alert.get("location", "Київ"),
+                        current_alert.get("location")
+                        or current_alert.get("area", "м. Київ"),
                     )
                     cleared_label = format_level_names(cleared_types)
                     if cleared_label:
@@ -2222,7 +2324,8 @@ async def _alerts_loop_iteration():
                 pending_message = format_air_raid_start_message(
                     top_started,
                     time_str,
-                    current_alert.get("location", "Київ"),
+                    current_alert.get("location")
+                    or current_alert.get("area", "м. Київ"),
                 )
                 pending_metric_status = top_started
 

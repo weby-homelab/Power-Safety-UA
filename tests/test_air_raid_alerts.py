@@ -1181,3 +1181,126 @@ def test_get_air_raid_alert_preserves_yellow_when_jaam_enabled():
     assert result["type"] == "yellow"
     assert result["status"] == "warning"
     assert result["source"] == "alerts.in.ua"
+
+
+# --- Dnipro location preset -------------------------------------------------
+
+
+def test_parse_typed_alerts_dnipro_city_by_name():
+    records = [{"n": "🔴 м. Дніпро", "m": "Повітряна тривога"}]
+
+    result = parse_typed_alerts(records, location_key="dnipro")
+
+    assert result["city"] is True
+    assert result["type"] == "red"
+    assert result["location"] == "м. Дніпро"
+    assert result["area"] == "м. Дніпро"
+    assert result["area_en"] == "Dnipro"
+
+
+def test_parse_typed_alerts_dnipro_raion_counts_as_city():
+    # Compact v3 record for Дніпровський район (luid 44) in oblast loi 5.
+    records = [{"al": 1, "t": "r", "src": 4, "luid": 44, "loi": 5}]
+
+    result = parse_typed_alerts(records, location_key="dnipro")
+
+    assert result["city"] is True
+    assert result["type"] == "yellow"
+    assert result["location"] == "м. Дніпро"
+
+
+def test_parse_typed_alerts_dnipro_hromada_only_inside_dnipro_raion():
+    in_raion = [
+        {"at": 1, "n": "Дніпровська", "t": "h", "lruid": 44, "luid": 1, "loi": 5}
+    ]
+    other_raion = [
+        {"at": 1, "n": "Дніпровська", "t": "h", "lruid": 47, "luid": 1, "loi": 5}
+    ]
+
+    assert parse_typed_alerts(in_raion, location_key="dnipro")["city"] is True
+    result = parse_typed_alerts(other_raion, location_key="dnipro")
+    assert result["city"] is False
+    assert result["region"] is True
+
+
+def test_parse_typed_alerts_dnipro_other_raion_is_region_only():
+    # Нікопольський район (luid 47) alert: oblast background, not the city.
+    records = [
+        {"al": 1, "n": "Нікопольський", "t": "r", "src": 4, "luid": 47, "loi": 5}
+    ]
+
+    result = parse_typed_alerts(records, location_key="dnipro")
+
+    assert result["city"] is False
+    assert result["region"] is True
+    assert result["type"] == "clear"
+    assert result["location"] == "Тривоги немає"
+
+
+def test_parse_typed_alerts_dnipro_ignores_kyiv_and_vice_versa():
+    kyiv = [{"luid": 31, "m": "Повітряна тривога"}]
+    dnipro = [{"luid": 44, "loi": 5, "m": "Повітряна тривога"}]
+
+    assert parse_typed_alerts(kyiv, location_key="dnipro")["city"] is False
+    assert parse_typed_alerts(dnipro, location_key="kyiv")["city"] is False
+    assert parse_typed_alerts(kyiv, location_key="kyiv")["city"] is True
+
+
+def test_parse_alert_states_dnipro_oblast_is_region_only():
+    states = {
+        "Київ": {"enabled": True},
+        "Дніпропетровська область": {"enabled": True, "district": True},
+    }
+
+    result = parse_alert_states(states, "enabled", location_key="dnipro")
+
+    assert result["city"] is False
+    assert result["region"] is True
+    assert result["type"] == "clear"
+    assert result["area"] == "м. Дніпро"
+
+
+def test_get_air_raid_alert_uses_configured_dnipro_location():
+    response = Mock(status_code=200)
+    response.json.return_value = {
+        "alerts": [{"n": "🔴 м. Дніпро", "m": "Повітряна тривога"}]
+    }
+    cfg = {"sources": {"air_raid": {"location": "dnipro"}}}
+
+    with (
+        patch("app.light_service.get_config", return_value=cfg),
+        patch("app.light_service.requests.get", return_value=response),
+    ):
+        result = get_air_raid_alert()
+
+    assert result["type"] == "red"
+    assert result["location"] == "м. Дніпро"
+
+
+def test_get_air_raid_alert_unknown_location_falls_back_to_kyiv():
+    response = Mock(status_code=200)
+    response.json.return_value = {
+        "alerts": [{"n": "🔴 Київ", "m": "Повітряна тривога"}]
+    }
+    cfg = {"sources": {"air_raid": {"location": "lviv"}}}
+
+    with (
+        patch("app.light_service.get_config", return_value=cfg),
+        patch("app.light_service.requests.get", return_value=response),
+    ):
+        result = get_air_raid_alert()
+
+    assert result["location"] == "м. Київ"
+    assert result["area"] == "м. Київ"
+
+
+def test_admin_config_keeps_air_raid_location():
+    from app.models import AdminConfigRequest
+
+    req = AdminConfigRequest(sources={"air_raid": {"location": "dnipro"}})
+
+    dumped = req.get_app_config().model_dump()
+    assert dumped["sources"]["air_raid"]["location"] == "dnipro"
+    assert AdminConfigRequest().get_app_config().model_dump()["sources"][
+        "air_raid"
+    ] == {"location": "kyiv"}

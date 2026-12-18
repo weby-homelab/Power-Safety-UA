@@ -659,6 +659,13 @@
                 </div>
                 <div class="form-group"><label>ID Станції <span class="info-icon">i<span class="tooltip">Номер датчика на мапі SaveEcoBot для отримання якості повітря.</span></span></label><input type="text" id="cfg-aq-station"></div>
                 <div class="form-group"><label>Назва локації <span class="info-icon">i<span class="tooltip">Назва вашого району, що відображатиметься в заголовку блоку AQI.</span></span></label><input type="text" id="cfg-aq-name"></div>
+                <div class="form-group">
+                    <label>Місто тривог <span class="info-icon">i<span class="tooltip">Для якого міста відстежувати повітряні тривоги (Alerts.in.ua, JAAM, Ubilling).</span></span></label>
+                    <select id="cfg-alert-location">
+                        <option value="kyiv">Київ</option>
+                        <option value="dnipro">Дніпро</option>
+                    </select>
+                </div>
                 
                 <label style="color: var(--accent-color); font-size: 0.7rem; margin-bottom: 8px; display: block;">Віджети Дашборду</label>
                 <div style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 5px;">
@@ -1161,6 +1168,7 @@
                     setVal('cfg-lat', config.sources.air_quality.lat);
                     setVal('cfg-lon', config.sources.air_quality.lon);
                 }
+                setVal('cfg-alert-location', (config.sources && config.sources.air_raid && config.sources.air_raid.location) || 'kyiv');
 
                 // Advanced settings
                 if (config.advanced) {
@@ -1382,6 +1390,8 @@
                 config.sources.air_quality.location_name = getVal('cfg-aq-name').trim();
                 config.sources.air_quality.lat = getCoord('cfg-lat');
                 config.sources.air_quality.lon = getCoord('cfg-lon');
+                if (!config.sources.air_raid) config.sources.air_raid = {};
+                config.sources.air_raid.location = getVal('cfg-alert-location') || 'kyiv';
 
                 config.advanced.retention = {
                     event_log_days: getNum('adv-ret-log', 30),

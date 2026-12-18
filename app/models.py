@@ -48,6 +48,8 @@ class SourcesConfig(BaseModel):
         "region_id": "25",
     }
     github: Dict[str, Any] = {"enabled": True, "name": "ДТЕК"}
+    # Air-raid alert location preset: "kyiv" or "dnipro".
+    air_raid: Dict[str, Any] = {"location": "kyiv"}
 
 
 class AdvancedSettings(BaseModel):
