@@ -2318,9 +2318,12 @@ async def sync_schedules():
         except ImportError:
             pass
 
-        has_changed = (
-            result[1] if isinstance(result, tuple) and len(result) == 2 else False
-        )
+        if isinstance(result, tuple) and len(result) == 2:
+            sync_success = bool(result[0])
+            has_changed = bool(result[1])
+        else:
+            sync_success = False
+            has_changed = False
         if has_changed:
             logger.info("Local Parsing: Schedule changed.")
 

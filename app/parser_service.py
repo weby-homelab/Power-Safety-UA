@@ -30,7 +30,7 @@ def get_timezone():
 
 
 KYIV_TZ = get_timezone()
-GITHUB_URL = "https://raw.githubusercontent.com/Baskerville42/outage-data-ua/main/data/{region}.json"
+GITHUB_URL = "https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/{region}.json"
 YASNO_URL = "https://app.yasno.ua/api/blackout-service/public/shutdowns/regions/{region_id}/dsos/{dso_id}/planned-outages"
 
 
@@ -201,6 +201,18 @@ def parse_github_day(day_data: dict) -> list[bool]:
     return slots
 
 
+def _preset_has_outages(group_preset: dict) -> bool:
+    """Return True if a group's weekly preset defines at least one non-'yes' slot."""
+    if not isinstance(group_preset, dict):
+        return False
+    for day_data in group_preset.values():
+        if not isinstance(day_data, dict):
+            continue
+        if any(val != "yes" for val in day_data.values()):
+            return True
+    return False
+
+
 def extract_github(data: dict, cfg: dict) -> dict:
     res = {}
     if not data:
@@ -241,12 +253,19 @@ def extract_github(data: dict, cfg: dict) -> dict:
                 except (ValueError, TypeError):
                     continue
 
-            # 2. If not found in fact, fall back to preset
+            # 2. If not found in fact, fall back to preset only when it defines real outages
             if not found_in_fact:
+                group_preset = preset.get(grp, {})
                 day_num = str(dt.isoweekday())  # 1=Monday, ..., 7=Sunday
-                d = preset.get(grp, {}).get(day_num)
+                d = (
+                    group_preset.get(day_num)
+                    if _preset_has_outages(group_preset)
+                    else None
+                )
                 if d:
                     res[grp][d_str] = {"slots": parse_github_day(d), "status": "normal"}
+                else:
+                    res[grp][d_str] = {"slots": None, "status": "pending"}
 
     return res
 
@@ -303,7 +322,20 @@ def has_schedule_changed(old_cache: dict, new_cache: dict) -> bool:
             old_dates = old_src.get(group, {})
             for date_str, new_data in new_dates.items():
                 old_data = old_dates.get(date_str)
-                if not old_data or old_data.get("slots") != new_data.get("slots"):
+                new_slots = new_data.get("slots")
+                new_status = new_data.get("status")
+                if not old_data:
+                    # Ignore newly rolled-over dates that are pending or have no planned outages
+                    if new_status == "emergency":
+                        return True
+                    if new_slots and any(slot is False for slot in new_slots):
+                        return True
+                    continue
+                if old_data.get("slots") != new_slots:
+                    return True
+                if (old_data.get("status") == "emergency") != (
+                    new_status == "emergency"
+                ):
                     return True
     return False
 
@@ -362,8 +394,8 @@ async def update_local_schedules(config_path: str, output_path: str):
         async with aiofiles.open(output_path, "w") as f:
             await f.write(json.dumps(new_cache, indent=2))
 
-        # Update schedule_history.json to preserve historical plans
-        data_dir = os.environ.get("DATA_DIR", ".")
+        # Update schedule_history.json: preserve past days, refresh today/future from priority source
+        data_dir = os.environ.get("DATA_DIR") or os.path.dirname(output_path) or "."
         history_path = os.path.join(data_dir, "schedule_history.json")
         history = {}
         if os.path.exists(history_path):
@@ -381,44 +413,41 @@ async def update_local_schedules(config_path: str, output_path: str):
                 for grp in cache:
                     all_dates.update(cache[grp].keys())
 
+        user_priority = (
+            cfg.get("advanced", {}).get("data_sources", {}).get("priority", "yasno")
+        )
+        priority_caches = [custom_cache]
+        if user_priority == "github":
+            priority_caches.extend([github_cache, yasno_cache])
+        else:
+            priority_caches.extend([yasno_cache, github_cache])
+
+        today_str = datetime.now(KYIV_TZ).strftime("%Y-%m-%d")
+
         history_updated = False
-        for date_str in all_dates:
-            # Find merged slots for this date across all sources (False wins)
-            merged_new_slots = None
-            for cache in [
-                custom_cache,
-                yasno_cache,
-                github_cache,
-            ]:  # Priority: Custom > Yasno > GitHub
+        for date_str in sorted(all_dates):
+            selected_slots = None
+            for cache in priority_caches:
                 if not cache:
                     continue
-                # We assume all groups in a cache for the same region have similar behavior or we pick the first
                 group_keys = list(cache.keys())
                 if not group_keys:
                     continue
                 grp = group_keys[0]
                 day_data = cache[grp].get(date_str)
                 if day_data and day_data.get("slots"):
-                    s = day_data["slots"]
-                    if merged_new_slots is None:
-                        merged_new_slots = list(s)
-                    else:
-                        for i in range(min(len(merged_new_slots), len(s))):
-                            if s[i] is False:
-                                merged_new_slots[i] = False
+                    selected_slots = list(day_data["slots"])
+                    break
 
-            if merged_new_slots:
-                # Protective Merge: If day exists in history, preserve ALL existing False (outage) slots.
-                # Never allow a Light slot (True) to overwrite an Outage slot (False) in history.
-                if date_str in history:
-                    old_slots = history[date_str].get("slots", [True] * 48)
-                    final_slots = [
-                        (old_slots[i] if old_slots[i] is False else merged_new_slots[i])
-                        for i in range(min(len(old_slots), len(merged_new_slots)))
-                    ]
-                    history[date_str] = {"slots": final_slots}
-                else:
-                    history[date_str] = {"slots": merged_new_slots}
+            if selected_slots is None:
+                continue
+
+            if date_str < today_str and date_str in history:
+                continue
+
+            new_entry = {"slots": selected_slots}
+            if history.get(date_str) != new_entry:
+                history[date_str] = new_entry
                 history_updated = True
 
         if history_updated:

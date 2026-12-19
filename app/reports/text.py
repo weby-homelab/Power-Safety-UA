@@ -197,12 +197,21 @@ def has_actual_outages(target_date_str):
     return False
 
 
-def generate_holiday_report(today_str, tomorrow_str, data, group, icons):
+def get_source_priority(cfg):
+    user_priority = (
+        cfg.get("advanced", {}).get("data_sources", {}).get("priority", "yasno")
+    )
+    if user_priority == "github":
+        return ["github", "yasno"]
+    return ["yasno", "github"]
+
+
+def generate_holiday_report(today_str, tomorrow_str, data, group, icons, cfg=None):
     # Check if today and tomorrow are fully ON
     today_slots = None
     tomorrow_slots = None
 
-    for s_key in ["github", "yasno"]:
+    for s_key in get_source_priority(cfg or {}):
         s_data = data.get(s_key, {}).get(group, {})
         if not today_slots:
             today_slots = s_data.get(today_str, {}).get("slots")
@@ -314,8 +323,9 @@ def main():
     tomorrow_str = (now + datetime.timedelta(days=1)).strftime("%Y-%m-%d")
 
     # Calculate if tomorrow data is currently available globally
+    source_priority = get_source_priority(cfg)
     has_tomorrow_now = False
-    for s_key in ["github", "yasno"]:
+    for s_key in source_priority:
         s_tomorrow = (
             data.get(s_key, {}).get(group, {}).get(tomorrow_str, {}).get("slots")
         )
@@ -359,7 +369,7 @@ def main():
         source_blocks = []
         has_real_tomorrow_data = False
 
-        for s_key in ["github", "yasno"]:
+        for s_key in source_priority:
             s_data = data.get(s_key, {}).get(group, {})
             _ = "ДТЕК" if s_key == "github" else "YASNO"
 
@@ -422,7 +432,7 @@ def main():
     # Try generating a holiday report if target day is all-on
     target_holiday_date = today_str if target_slot == "morning" else tomorrow_str
     holiday_text = generate_holiday_report(
-        target_holiday_date, None, data, group, icons
+        target_holiday_date, None, data, group, icons, cfg=cfg
     )
 
     # Suppress holiday report if it is just "all-on" spam (as per user request)
