@@ -322,3 +322,43 @@ def test_text_report_cleanup():
     mock_del.assert_any_call(1000)
     assert "morning_id" not in saved_state["2026-10-13"]
     assert "evening_id" not in saved_state["2026-10-13"]
+
+
+def test_text_report_respects_configured_source_priority():
+    """Configured data_sources.priority controls ordering in text report output."""
+    assert text_report.get_source_priority(
+        {"advanced": {"data_sources": {"priority": "yasno"}}}
+    ) == ["yasno", "github"]
+    assert text_report.get_source_priority(
+        {"advanced": {"data_sources": {"priority": "github"}}}
+    ) == ["github", "yasno"]
+
+    mock_now = datetime.datetime(2026, 10, 13, 8, 0, 0, tzinfo=KYIV_TZ)
+    data = _get_sample_schedule_data()
+    mock_client = MagicMock()
+    mock_client.send_message.return_value = 2001
+
+    with (
+        patch("app.reports.text.datetime.datetime", _make_mock_datetime(mock_now)),
+        patch(
+            "app.reports.text.load_config",
+            return_value={
+                "settings": {"groups": ["GPV36.1"]},
+                "advanced": {"data_sources": {"priority": "yasno"}},
+            },
+        ),
+        patch("app.reports.text.get_quiet_status", return_value="normal"),
+        patch("app.reports.text.get_report_state", return_value={}),
+        patch("app.reports.text.save_report_state"),
+        patch("os.path.exists", return_value=True),
+        patch("builtins.open") as mock_open,
+        patch("app.telegram_client.TelegramClient", return_value=mock_client),
+        patch.object(sys, "argv", ["text.py"]),
+    ):
+        mock_open.return_value.__enter__.return_value.read.return_value = json.dumps(
+            data
+        )
+        text_report.main()
+
+    sent_text = mock_client.send_message.call_args[0][0]
+    assert "[YASNO, ДТЕК]" in sent_text
