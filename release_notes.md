@@ -1,3 +1,18 @@
+# Release v3.9.41
+
+**Schedule Source Migration, Empty Preset Fix, Midnight Flapping Suppression & Sync Metric Fix (#243, #244)**
+
+## What's New & Fixed
+- **Repository Migration (`app/parser_service.py`):** Updated `GITHUB_URL` from `Baskerville42/outage-data-ua` to `uapowerguardkit/outage-data-ua` following the upstream organization move.
+- **Empty Weekly Preset Handling (`app/parser_service.py`):** Added `_preset_has_outages()` so groups whose weekly preset contains only `'yes'` slots (all 60 active Kyiv groups `GPV1.1`–`GPV60.1`) report `{"slots": None, "status": "pending"}` for dates absent from `fact` instead of false 24/7-ON schedules, while keeping preset fallback intact for regions with real weekly templates (e.g., `kyiv-region`).
+- **Midnight Rollover Flapping Suppression (`app/parser_service.py`):** Updated `has_schedule_changed()` to ignore newly added dates that are `pending` or contain no outage slots while still detecting real slot edits, newly added outages, and `emergency` transitions.
+- **Accurate Current/Future History (`app/parser_service.py`):** Updated `update_local_schedules()` to preserve past dates (`date < today`) in `schedule_history.json` and refresh `date >= today` from the configured priority source so cancelled or shifted outage slots no longer stick permanently.
+- **Text Report Source Priority (`app/reports/text.py`):** Added `get_source_priority(cfg)` and replaced hardcoded `['github', 'yasno']` loops so text reports follow `advanced.data_sources.priority`.
+- **Local Sync Metric Fix (`app/light_service.py`):** Captured local `update_local_schedules()` success status in `sync_schedules()` so `schedule_syncs_total{status="success"}` increments accurately.
+- **Tests:** Added regression tests in `tests/test_parser.py` and `tests/test_text_report.py` (`314 passed`, 59.98% coverage).
+
+---
+
 # Release v3.9.40
 
 **Human-Friendly Voltage Status Labels in Telegram Notifications (#239, #240)**
