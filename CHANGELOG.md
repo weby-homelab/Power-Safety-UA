@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.9.41] - 2026-12-19
+
+### Bug Fixes & Schedule Reliability
+- **Schedule Source Migration & Accuracy:** Updated `GITHUB_URL` in `app/parser_service.py` from `Baskerville42/outage-data-ua` to `uapowerguardkit/outage-data-ua`, treated all-`'yes'` weekly presets (such as Kyiv's 60 active groups) as `pending` instead of false 24/7-ON schedules while preserving real regional presets, suppressed midnight rollover flapping for new `pending`/all-ON dates in `has_schedule_changed()`, and refreshed today/future entries in `schedule_history.json` from the priority source while preserving past dates (#243, #244).
+- **Text Report Priority & Sync Metric Fix:** Updated `app/reports/text.py` to honor `advanced.data_sources.priority` instead of hardcoding `['github', 'yasno']`, and fixed `sync_schedules()` in `app/light_service.py` so `schedule_syncs_total{status="success"}` records successful local parsing (#243, #244).
+
 ## [3.9.40] - 2026-12-18
 
 ### Features & Telemetry
