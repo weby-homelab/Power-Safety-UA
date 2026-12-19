@@ -394,8 +394,8 @@
                 alertYellowDesc: "Попередній рівень загрози. Підвищте пильність та стежте за оновленнями.",
                 alertUnknown: "СТАН НЕВІДОМИЙ",
                 alertUnknownDesc: "Не вдалося отримати актуальний рівень загрози.",
-                alertActiveDesc: "Київ. Пройдіть в укриття!",
-                alertQuietDesc: "Київ · Тривоги немає",
+                alertActiveDesc: "{area}. Пройдіть в укриття!",
+                alertQuietDesc: "{area} · Тривоги немає",
                 pushTitleAlert: "🚨 ПОВІТРЯНА ТРИВОГА",
                 alertPushStart: "Початок повітряної тривоги!",
                 alertPushEnd: "Відбій тривоги",
@@ -442,8 +442,8 @@
                 alertYellowDesc: "Preliminary threat level. Stay alert and follow updates.",
                 alertUnknown: "STATUS UNKNOWN",
                 alertUnknownDesc: "The current threat level could not be retrieved.",
-                alertActiveDesc: "Kyiv. Proceed to shelter!",
-                alertQuietDesc: "Kyiv · No active alerts",
+                alertActiveDesc: "{area}. Proceed to shelter!",
+                alertQuietDesc: "{area} · No active alerts",
                 pushTitleAlert: "🚨 AIR RAID ALERT",
                 alertPushStart: "Air raid alert started!",
                 alertPushEnd: "Alert cleared",
@@ -786,8 +786,12 @@
                       : 'unknown'
                   );
                   const alertLocationValue = alertData.location || '';
-                  const alertLocation = currentLang === 'en' && alertLocationValue === 'м. Київ'
-                      ? ' Kyiv'
+                  const alertAreaUa = alertData.area || 'м. Київ';
+                  const alertAreaName = currentLang === 'en'
+                      ? (alertData.area_en || 'Kyiv')
+                      : alertAreaUa.replace(/^м\.\s*/, '');
+                  const alertLocation = currentLang === 'en' && alertLocationValue === alertAreaUa
+                      ? ` ${alertAreaName}`
                       : alertLocationValue ? ` ${alertLocationValue}` : '';
                   const isAlert = alertType === 'red' || alertType === 'yellow';
                  if (aCard) {
@@ -814,7 +818,7 @@
                          aCard.dataset.state = 'clear';
                          document.getElementById('alert-icon').innerText = ICONS.clear;
                          document.getElementById('alert-val').innerText = translations[currentLang].alertQuiet;
-                         document.getElementById('alert-status').innerText = translations[currentLang].alertQuietDesc;
+                         document.getElementById('alert-status').innerText = translations[currentLang].alertQuietDesc.replace('{area}', alertAreaName);
                      }
                  }
 

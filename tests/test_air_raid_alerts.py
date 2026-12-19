@@ -1181,3 +1181,398 @@ def test_get_air_raid_alert_preserves_yellow_when_jaam_enabled():
     assert result["type"] == "yellow"
     assert result["status"] == "warning"
     assert result["source"] == "alerts.in.ua"
+
+
+# --- Dnipro location preset -------------------------------------------------
+
+
+def test_parse_typed_alerts_dnipro_city_by_name():
+    records = [{"n": "🔴 м. Дніпро", "m": "Повітряна тривога"}]
+
+    result = parse_typed_alerts(records, location_key="dnipro")
+
+    assert result["city"] is True
+    assert result["type"] == "red"
+    assert result["location"] == "м. Дніпро"
+    assert result["area"] == "м. Дніпро"
+    assert result["area_en"] == "Dnipro"
+
+
+def test_parse_typed_alerts_dnipro_raion_counts_as_city():
+    # Compact v3 record for Дніпровський район (luid 44) in oblast loi 5.
+    records = [{"al": 1, "t": "r", "src": 4, "luid": 44, "loi": 5}]
+
+    result = parse_typed_alerts(records, location_key="dnipro")
+
+    assert result["city"] is True
+    assert result["type"] == "yellow"
+    assert result["location"] == "м. Дніпро"
+
+
+def test_parse_typed_alerts_dnipro_hromada_only_inside_dnipro_raion():
+    in_raion = [
+        {"at": 1, "n": "Дніпровська", "t": "h", "lruid": 44, "luid": 1, "loi": 5}
+    ]
+    other_raion = [
+        {"at": 1, "n": "Дніпровська", "t": "h", "lruid": 47, "luid": 1, "loi": 5}
+    ]
+
+    assert parse_typed_alerts(in_raion, location_key="dnipro")["city"] is True
+    result = parse_typed_alerts(other_raion, location_key="dnipro")
+    assert result["city"] is False
+    assert result["region"] is True
+
+
+def test_parse_typed_alerts_dnipro_other_raion_is_region_only():
+    # Нікопольський район (luid 47) alert: oblast background, not the city.
+    records = [
+        {"al": 1, "n": "Нікопольський", "t": "r", "src": 4, "luid": 47, "loi": 5}
+    ]
+
+    result = parse_typed_alerts(records, location_key="dnipro")
+
+    assert result["city"] is False
+    assert result["region"] is True
+    assert result["type"] == "clear"
+    assert result["location"] == "Тривоги немає"
+
+
+def test_parse_typed_alerts_dnipro_ignores_kyiv_and_vice_versa():
+    kyiv = [{"luid": 31, "m": "Повітряна тривога"}]
+    dnipro = [{"luid": 44, "loi": 5, "m": "Повітряна тривога"}]
+
+    assert parse_typed_alerts(kyiv, location_key="dnipro")["city"] is False
+    assert parse_typed_alerts(dnipro, location_key="kyiv")["city"] is False
+    assert parse_typed_alerts(kyiv, location_key="kyiv")["city"] is True
+
+
+def test_parse_alert_states_dnipro_oblast_is_region_only():
+    states = {
+        "Київ": {"enabled": True},
+        "Дніпропетровська область": {"enabled": True, "district": True},
+    }
+
+    result = parse_alert_states(states, "enabled", location_key="dnipro")
+
+    # Legacy feeds have no Dnipro city entry: never report a definitive clear.
+    assert result["city"] is False
+    assert result["region"] is True
+    assert result["type"] == "unknown"
+    assert result["status"] == "unknown"
+    assert result["area"] == "м. Дніпро"
+    assert result["location_key"] == "dnipro"
+
+
+def test_parse_alert_states_kyiv_legacy_clear_is_still_definitive():
+    states = {"Київ": {"enabled": False}, "Київська область": {"enabled": False}}
+
+    result = parse_alert_states(states, "enabled", location_key="kyiv")
+
+    assert result["type"] == "clear"
+    assert result["status"] == "clear"
+
+
+def test_get_air_raid_alert_dnipro_typed_outage_returns_unknown_not_clear():
+    jaam_response = Mock(status_code=200)
+    jaam_response.json.return_value = {
+        "states": {"Дніпропетровська область": {"enabled": False}}
+    }
+
+    def mock_get(url, *args, **kwargs):
+        if "alerts.in.ua" in url:
+            raise requests.exceptions.ConnectionError("down")
+        if "jaam.net.ua" in url:
+            return jaam_response
+        raise requests.exceptions.ConnectionError("down")
+
+    cfg = {"sources": {"air_raid": {"location": "dnipro"}}}
+    with (
+        patch("app.light_service.get_config", return_value=cfg),
+        patch("app.light_service.requests.get", side_effect=mock_get),
+    ):
+        result = get_air_raid_alert()
+
+    assert result["type"] == "unknown"
+
+
+def test_get_air_raid_alert_uses_configured_dnipro_location():
+    response = Mock(status_code=200)
+    response.json.return_value = {
+        "alerts": [{"n": "🔴 м. Дніпро", "m": "Повітряна тривога"}]
+    }
+    cfg = {"sources": {"air_raid": {"location": "dnipro"}}}
+
+    with (
+        patch("app.light_service.get_config", return_value=cfg),
+        patch("app.light_service.requests.get", return_value=response),
+    ):
+        result = get_air_raid_alert()
+
+    assert result["type"] == "red"
+    assert result["location"] == "м. Дніпро"
+
+
+def test_get_air_raid_alert_unknown_location_falls_back_to_kyiv():
+    response = Mock(status_code=200)
+    response.json.return_value = {
+        "alerts": [{"n": "🔴 Київ", "m": "Повітряна тривога"}]
+    }
+    cfg = {"sources": {"air_raid": {"location": "lviv"}}}
+
+    with (
+        patch("app.light_service.get_config", return_value=cfg),
+        patch("app.light_service.requests.get", return_value=response),
+    ):
+        result = get_air_raid_alert()
+
+    assert result["location"] == "м. Київ"
+    assert result["area"] == "м. Київ"
+
+
+def test_admin_config_keeps_air_raid_location():
+    from app.models import AdminConfigRequest
+
+    req = AdminConfigRequest(sources={"air_raid": {"location": "dnipro"}})
+
+    dumped = req.get_app_config().model_dump()
+    assert dumped["sources"]["air_raid"]["location"] == "dnipro"
+    assert AdminConfigRequest().get_app_config().model_dump()["sources"][
+        "air_raid"
+    ] == {"location": "kyiv"}
+
+
+def test_alerts_loop_location_change_does_not_inherit_previous_city_alert():
+    """Switching Kyiv -> Dnipro while both are red must not reuse Kyiv's state."""
+    import asyncio
+    import time as _time
+    from app.light_service import _alerts_loop_iteration, state
+
+    kyiv_start = _time.time() - 3600
+    state.clear()
+    state.update(
+        {
+            "status": "up",
+            "alert_status": "active",
+            "alert_type": "red",
+            "alert_types": ["red"],
+            "alert_start_times": {"red": kyiv_start},
+            "alert_start_time": kyiv_start,
+            # No alert_location: legacy state is treated as Kyiv.
+        }
+    )
+    air_raid_log = [{"timestamp": kyiv_start, "event": "active", "alert_type": "red"}]
+    captured_messages = []
+
+    async def mock_load_json(path, default=None):
+        if "state" in path:
+            return dict(state)
+        if "air_raid_log" in path:
+            return list(air_raid_log)
+        return default
+
+    async def mock_save_json(path, data):
+        if "air_raid_log" in path:
+            air_raid_log[:] = data
+        return True
+
+    dnipro_red = {
+        "city": True,
+        "region": True,
+        "status": "active",
+        "type": "red",
+        "types": ["red"],
+        "location": "м. Дніпро",
+        "area": "м. Дніпро",
+        "location_key": "dnipro",
+    }
+
+    with (
+        patch("app.light_service.get_air_raid_alert", return_value=dnipro_red),
+        patch(
+            "app.light_service.StorageUtils.load_json_async", side_effect=mock_load_json
+        ),
+        patch(
+            "app.light_service.StorageUtils.save_json_async", side_effect=mock_save_json
+        ),
+        patch("app.light_service.save_state", return_value=True),
+        patch("app.light_service.load_state", return_value=None),
+        patch("app.light_service._executor.submit", side_effect=lambda f, *a: f(*a)),
+        patch("app.light_service.trigger_daily_report_update"),
+        patch("app.light_service.trigger_weekly_report_update"),
+        patch(
+            "app.light_service.send_telegram",
+            side_effect=lambda msg: captured_messages.append(msg),
+        ),
+        patch(
+            "app.light_service.get_config",
+            return_value={
+                "advanced": {"notifications": {"telegram_air_raid_alerts": True}}
+            },
+        ),
+    ):
+        asyncio.run(_alerts_loop_iteration())
+
+    # Dnipro red is a new alert with its own start time and notification.
+    assert state["alert_location"] == "dnipro"
+    assert state["alert_start_times"]["red"] > kyiv_start
+    assert len(captured_messages) == 1
+    assert "Дніпро" in captured_messages[0]
+    # Kyiv's open red was closed in history before Dnipro's red started.
+    events = [(e.get("event"), e.get("reason")) for e in air_raid_log]
+    assert events == [
+        ("active", None),
+        ("clear", "location_change"),
+        ("active", None),
+    ]
+
+
+def test_alerts_loop_same_location_keeps_existing_alert():
+    import asyncio
+    import time as _time
+    from app.light_service import _alerts_loop_iteration, state
+
+    start = _time.time() - 600
+    state.clear()
+    state.update(
+        {
+            "alert_status": "active",
+            "alert_type": "red",
+            "alert_types": ["red"],
+            "alert_start_times": {"red": start},
+            "alert_location": "dnipro",
+        }
+    )
+    air_raid_log = [{"timestamp": start, "event": "active", "alert_type": "red"}]
+
+    async def mock_load_json(path, default=None):
+        if "state" in path:
+            return dict(state)
+        if "air_raid_log" in path:
+            return list(air_raid_log)
+        return default
+
+    send = Mock()
+    with (
+        patch(
+            "app.light_service.get_air_raid_alert",
+            return_value={
+                "city": True,
+                "type": "red",
+                "types": ["red"],
+                "location": "м. Дніпро",
+                "location_key": "dnipro",
+            },
+        ),
+        patch(
+            "app.light_service.StorageUtils.load_json_async", side_effect=mock_load_json
+        ),
+        patch("app.light_service.StorageUtils.save_json_async", return_value=True),
+        patch("app.light_service.save_state", return_value=True),
+        patch("app.light_service.load_state", return_value=None),
+        patch("app.light_service.send_telegram", send),
+    ):
+        asyncio.run(_alerts_loop_iteration())
+
+    send.assert_not_called()
+    assert state["alert_start_times"]["red"] == start
+
+
+def _run_location_switch(state_before, air_raid_log, current_alert):
+    """Run one alerts-loop iteration with in-memory state/history."""
+    import asyncio
+    from app.light_service import _alerts_loop_iteration, state
+
+    state.clear()
+    state.update(state_before)
+    daily = Mock()
+    send = Mock()
+
+    async def mock_load_json(path, default=None):
+        if "state" in path:
+            return dict(state)
+        if "air_raid_log" in path:
+            return list(air_raid_log)
+        return default
+
+    async def mock_save_json(path, data):
+        if "air_raid_log" in path:
+            air_raid_log[:] = data
+        return True
+
+    with (
+        patch("app.light_service.get_air_raid_alert", return_value=current_alert),
+        patch(
+            "app.light_service.StorageUtils.load_json_async", side_effect=mock_load_json
+        ),
+        patch(
+            "app.light_service.StorageUtils.save_json_async", side_effect=mock_save_json
+        ),
+        patch("app.light_service.save_state", return_value=True),
+        patch("app.light_service.load_state", return_value=None),
+        patch("app.light_service.send_telegram", send),
+        patch("app.light_service.trigger_daily_report_update", daily),
+        patch("app.light_service.trigger_weekly_report_update"),
+    ):
+        asyncio.run(_alerts_loop_iteration())
+    return state, daily, send
+
+
+DNIPRO_CLEAR = {
+    "city": False,
+    "region": False,
+    "status": "clear",
+    "type": "clear",
+    "types": [],
+    "location": "Тривоги немає",
+    "location_key": "dnipro",
+}
+
+
+def test_location_change_closes_open_history_even_if_state_is_clear():
+    # History says Kyiv red is open, but state was saved as clear.
+    log = [{"timestamp": 1000.0, "event": "active", "alert_type": "red"}]
+    state, daily, send = _run_location_switch(
+        {"alert_status": "clear", "alert_type": "clear", "alert_types": []},
+        log,
+        DNIPRO_CLEAR,
+    )
+
+    assert [(e["event"], e.get("reason")) for e in log] == [
+        ("active", None),
+        ("clear", "location_change"),
+    ]
+    assert state["alert_location"] == "dnipro"
+    # Closing the interval refreshes reports but stays silent in Telegram.
+    daily.assert_called_once()
+    send.assert_not_called()
+
+
+def test_location_change_closes_legacy_untyped_history_entry():
+    log = [{"timestamp": 1000.0, "event": "active"}]  # legacy = red
+    _run_location_switch(
+        {"alert_status": "active", "alert_type": "red", "alert_types": ["red"]},
+        log,
+        DNIPRO_CLEAR,
+    )
+
+    assert log[-1]["event"] == "clear"
+    assert log[-1]["alert_type"] == "red"
+    assert log[-1]["reason"] == "location_change"
+    from app.light_service import _open_alert_types_in_history
+
+    assert _open_alert_types_in_history(log) == set()
+
+
+def test_location_change_does_not_duplicate_closed_history():
+    log = [
+        {"timestamp": 1000.0, "event": "active", "alert_type": "red"},
+        {"timestamp": 2000.0, "event": "clear", "alert_type": "red"},
+    ]
+    _, daily, _ = _run_location_switch(
+        {"alert_status": "clear", "alert_type": "clear", "alert_types": []},
+        log,
+        DNIPRO_CLEAR,
+    )
+
+    assert len(log) == 2
+    daily.assert_not_called()
