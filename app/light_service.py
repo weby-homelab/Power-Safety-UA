@@ -14,6 +14,7 @@ import subprocess
 import sys
 import re
 import hashlib
+import math
 from dotenv import load_dotenv
 
 from app.locations import (
@@ -761,6 +762,176 @@ def get_next_scheduled_event(event_time, look_for_light):
     except Exception as e:
         logger.error(f"Error in get_next_scheduled_event: {e}")
         return None
+
+
+def _slot_value(value):
+    """Schedule slot as bool, or None when the slot is unknown."""
+    return value if isinstance(value, bool) else None
+
+
+def _load_schedule_timeline(now_dt):
+    """
+    Returns (day_start_dt, slots): 96 half-hour slots for today and tomorrow
+    (True = light on, False = scheduled outage, None = unknown), or None when
+    today's schedule is missing or emergency (scheduled times are not valid then).
+    """
+    if not os.path.exists(SCHEDULE_FILE):
+        return None
+    with open(SCHEDULE_FILE, "r") as f:
+        data = json.load(f)
+
+    today_str = now_dt.strftime("%Y-%m-%d")
+    tomorrow_str = (now_dt + datetime.timedelta(days=1)).strftime("%Y-%m-%d")
+
+    source, is_emergency = get_best_source_internal(data, today_str)
+    if not source or is_emergency:
+        return None
+    group_key = list(source.keys())[0]
+    today_slots = (source[group_key].get(today_str) or {}).get("slots")
+    if not today_slots:
+        return None
+    slots = [_slot_value(v) for v in list(today_slots)[:48]]
+    slots += [None] * (48 - len(slots))
+
+    t_source, t_emergency = get_best_source_internal(data, tomorrow_str)
+    t_slots = None
+    if t_source and not t_emergency:
+        t_key = list(t_source.keys())[0]
+        t_slots = (t_source[t_key].get(tomorrow_str) or {}).get("slots")
+    if t_slots:
+        tail = [_slot_value(v) for v in list(t_slots)[:48]]
+        slots += tail + [None] * (48 - len(tail))
+    else:
+        slots += [None] * 48
+
+    day_start = now_dt.replace(hour=0, minute=0, second=0, microsecond=0)
+    return day_start, slots
+
+
+def get_upcoming_schedule_transitions(now_ts, horizon_sec):
+    """
+    Scheduled light transitions starting within (now, now + horizon_sec].
+    Each item: {"at": ts, "is_up": bool, "start": datetime, "end": datetime|None}.
+    "end" is None when the block runs past the known schedule.
+    """
+    now_dt = datetime.datetime.fromtimestamp(now_ts, KYIV_TZ)
+    timeline = _load_schedule_timeline(now_dt)
+    if not timeline:
+        return []
+    day_start, slots = timeline
+
+    def slot_dt(idx):
+        days, rem = divmod(idx, 48)
+        base = day_start + datetime.timedelta(days=days)
+        return base.replace(hour=rem // 2, minute=30 if rem % 2 else 0)
+
+    result = []
+    for i in range(1, len(slots)):
+        prev, cur = slots[i - 1], slots[i]
+        if prev is None or cur is None or prev == cur:
+            continue
+        start_dt = slot_dt(i)
+        at = start_dt.timestamp()
+        if at <= now_ts:
+            continue
+        if at - now_ts > horizon_sec:
+            break
+        end_dt = None
+        for j in range(i + 1, len(slots)):
+            if slots[j] != cur:
+                if slots[j] is not None:
+                    end_dt = slot_dt(j)
+                break
+        result.append({"at": at, "is_up": cur, "start": start_dt, "end": end_dt})
+    return result
+
+
+def format_block_duration(seconds):
+    total_min = int(round(seconds / 60))
+    d, rem = divmod(total_min, 24 * 60)
+    h, m = divmod(rem, 60)
+    parts = []
+    if d:
+        parts.append(f"{d} д")
+    if h:
+        parts.append(f"{h} год")
+    if m:
+        parts.append(f"{m} хв")
+    return " ".join(parts) if parts else "0 хв"
+
+
+def format_schedule_reminder(transition, minutes_left):
+    cfg = get_config()
+    txt = cfg.get("ui", {}).get("text", {})
+    if transition["is_up"]:
+        header = txt.get("reminder_up", "Через {minutes} хв планове увімкнення світла")
+        icon = txt.get("reminder_up_icon", "💡")
+    else:
+        header = txt.get("reminder_down", "Через {minutes} хв планове відключення")
+        icon = txt.get("reminder_down_icon", "🔦")
+
+    start_dt = transition["start"]
+    end_dt = transition.get("end")
+    start_t = start_dt.strftime("%H:%M")
+    if end_dt is not None:
+        dur = format_block_duration((end_dt - start_dt).total_seconds())
+        interval = f"{icon} {start_t} — {end_dt.strftime('%H:%M')} ({dur})"
+    else:
+        interval = f"{icon} з {start_t}"
+    return f"{header.format(minutes=minutes_left)}\n{interval}"
+
+
+def get_schedule_reminder_settings():
+    notif = get_config().get("advanced", {}).get("notifications", {})
+    enabled = notif.get("telegram_schedule_reminders", False)
+    if str(enabled).lower() in ("false", "0", "no", ""):
+        enabled = False
+    try:
+        lead = int(notif.get("schedule_reminder_minutes", 15))
+    except (TypeError, ValueError):
+        lead = 15
+    return bool(enabled), max(1, min(lead, 180))
+
+
+async def check_schedule_reminders(now_ts=None):
+    """Telegram reminder N minutes before each scheduled outage and power return."""
+    enabled, lead = get_schedule_reminder_settings()
+    if not enabled:
+        return []
+    if state.get("quiet_mode") == "forced_on":
+        return []
+    now_ts = time.time() if now_ts is None else now_ts
+
+    try:
+        transitions = get_upcoming_schedule_transitions(now_ts, lead * 60)
+    except Exception as e:
+        logger.error(f"Schedule reminder error: {e}")
+        return []
+
+    sent = state.get("schedule_reminders_sent")
+    if not isinstance(sent, dict):
+        sent = {}
+    sent = {k: v for k, v in sent.items() if v >= now_ts - 86400}
+
+    messages = []
+    for tr in transitions:
+        key = f"{tr['start'].strftime('%Y-%m-%dT%H:%M')}|{'up' if tr['is_up'] else 'down'}"
+        if key in sent:
+            continue
+        # Light is already in the target state: the reminder would be noise.
+        if state.get("status") == ("up" if tr["is_up"] else "down"):
+            continue
+        minutes_left = max(1, math.ceil((tr["at"] - now_ts) / 60))
+        msg = format_schedule_reminder(tr, minutes_left)
+        await asyncio.to_thread(send_telegram, msg)
+        sent[key] = tr["at"]
+        messages.append(msg)
+        logger.info("schedule_reminder_sent", key=key, minutes_left=minutes_left)
+
+    if messages or sent != state.get("schedule_reminders_sent"):
+        state["schedule_reminders_sent"] = sent
+        await save_state()
+    return messages
 
 
 def format_event_message(
@@ -2765,6 +2936,8 @@ async def schedule_loop():
         if now_str in report_times:
             logger.info(f"Triggering scheduled report at {now_str}...")
             trigger_daily_report_update(is_final=False)
+
+        await check_schedule_reminders()
 
         if now.minute % 10 == 0:
             await sync_schedules()
