@@ -1,7 +1,7 @@
 import asyncio
 import datetime
 import json
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
 
 import app.light_service as ls
@@ -46,30 +46,42 @@ def _ts(hour, minute, day=20):
     return datetime.datetime(2026, 12, day, hour, minute, tzinfo=KYIV_TZ).timestamp()
 
 
-def _run(now_ts, schedule_file, cfg, status="unknown", sent=None):
+def _run(now_ts, schedule_file, cfg, status="unknown", sent=None, pending=None):
     fake_state = {
         "status": status,
         "quiet_mode": "auto",
         "schedule_reminders_sent": dict(sent or {}),
+        "schedule_reminder_messages": list(pending or []),
     }
-    send = patch("app.light_service.send_telegram")
+    client_cls = MagicMock()
+    client = client_cls.return_value
+    client.send_message.return_value = 777
+    client.delete_message.return_value = True
     with (
         patch("app.light_service.SCHEDULE_FILE", schedule_file),
         patch("app.light_service.get_config", return_value=cfg),
+        patch("app.light_service.get_telegram_token", return_value="T"),
+        patch("app.light_service._reminder_chat_id", return_value="-100"),
         patch.dict(ls.state, fake_state, clear=False),
         patch("app.light_service.save_state", new=AsyncMock()),
-        send as send_mock,
+        patch("app.light_service.TelegramClient", client_cls),
     ):
         msgs = asyncio.run(ls.check_schedule_reminders(now_ts))
-        sent_after = dict(ls.state["schedule_reminders_sent"])
-    return msgs, send_mock, sent_after
+        after = {
+            "sent": dict(ls.state["schedule_reminders_sent"]),
+            "pending": list(ls.state["schedule_reminder_messages"]),
+        }
+    return msgs, client, after
 
 
 def test_outage_reminder_15_minutes_before(tmp_path):
     f = _write_schedule(tmp_path, _slots([(14, 21)]))
-    msgs, send, _ = _run(_ts(13, 45), f, _cfg())
+    msgs, client, after = _run(_ts(13, 45), f, _cfg())
     assert msgs == ["Через 15 хв планове відключення\n🔦 14:00 — 21:00 (7 год)"]
-    send.assert_called_once_with(msgs[0])
+    client.send_message.assert_called_once_with(msgs[0], silent=False)
+    assert after["pending"] == [
+        {"chat_id": "-100", "message_id": 777, "at": _ts(14, 0), "is_up": False}
+    ]
 
 
 def test_power_return_reminder(tmp_path):
@@ -80,26 +92,26 @@ def test_power_return_reminder(tmp_path):
 
 def test_no_reminder_outside_window(tmp_path):
     f = _write_schedule(tmp_path, _slots([(14, 21)]))
-    msgs, send, _ = _run(_ts(13, 44), f, _cfg())
+    msgs, client, _ = _run(_ts(13, 44), f, _cfg())
     assert msgs == []
-    send.assert_not_called()
+    client.send_message.assert_not_called()
 
 
 def test_reminder_sent_only_once(tmp_path):
     f = _write_schedule(tmp_path, _slots([(14, 21)]))
-    _, _, sent = _run(_ts(13, 45), f, _cfg())
-    msgs, send, _ = _run(_ts(13, 46), f, _cfg(), sent=sent)
+    _, _, after = _run(_ts(13, 45), f, _cfg())
+    msgs, client, _ = _run(_ts(13, 46), f, _cfg(), sent=after["sent"])
     assert msgs == []
-    send.assert_not_called()
+    client.send_message.assert_not_called()
 
 
 def test_disabled_by_default(tmp_path):
     f = _write_schedule(tmp_path, _slots([(14, 21)]))
     cfg = _cfg()
     del cfg["advanced"]["notifications"]["telegram_schedule_reminders"]
-    msgs, send, _ = _run(_ts(13, 45), f, cfg)
+    msgs, client, _ = _run(_ts(13, 45), f, cfg)
     assert msgs == []
-    send.assert_not_called()
+    client.send_message.assert_not_called()
 
 
 def test_skip_when_light_already_off(tmp_path):
@@ -124,3 +136,64 @@ def test_emergency_schedule_is_ignored(tmp_path):
     f = _write_schedule(tmp_path, _slots([(14, 21)]), status="emergency")
     msgs, _, _ = _run(_ts(13, 45), f, _cfg())
     assert msgs == []
+
+
+def _pending(at, is_up=False):
+    return [{"chat_id": "-100", "message_id": 555, "at": at, "is_up": is_up}]
+
+
+def test_reminder_deleted_after_event(tmp_path):
+    f = _write_schedule(tmp_path, _slots([(14, 21)]))
+    _, client, after = _run(_ts(14, 0), f, _cfg(), pending=_pending(_ts(14, 0)))
+    client.delete_message.assert_called_once_with(555)
+    assert after["pending"] == []
+
+
+def test_reminder_kept_before_event(tmp_path):
+    f = _write_schedule(tmp_path, _slots([(14, 21)]))
+    _, client, after = _run(
+        _ts(13, 50),
+        f,
+        _cfg(),
+        sent={"2026-12-20T14:00|down": _ts(14, 0)},
+        pending=_pending(_ts(14, 0)),
+    )
+    client.delete_message.assert_not_called()
+    client.send_message.assert_not_called()
+    assert len(after["pending"]) == 1
+
+
+def test_reminder_deleted_early_when_light_already_switched(tmp_path):
+    f = _write_schedule(tmp_path, _slots([(14, 21)]))
+    _, client, after = _run(
+        _ts(13, 52), f, _cfg(), status="down", pending=_pending(_ts(14, 0))
+    )
+    client.delete_message.assert_called_once_with(555)
+    assert after["pending"] == []
+
+
+def test_failed_delete_retried_then_dropped(tmp_path):
+    # Retry window: still pending shortly after the event when delete fails.
+    pending = _pending(_ts(14, 0))
+    fake = MagicMock()
+    fake.return_value.delete_message.return_value = False
+    with patch("app.light_service.TelegramClient", fake):
+        state = {"schedule_reminder_messages": list(pending), "status": "unknown"}
+        with (
+            patch.dict(ls.state, state, clear=False),
+            patch("app.light_service.get_telegram_token", return_value="T"),
+            patch("app.light_service.save_state", new=AsyncMock()),
+        ):
+            asyncio.run(ls.cleanup_schedule_reminders(_ts(14, 5)))
+            assert len(ls.state["schedule_reminder_messages"]) == 1
+            asyncio.run(ls.cleanup_schedule_reminders(_ts(15, 1)))
+            assert ls.state["schedule_reminder_messages"] == []
+
+
+def test_autodelete_off_keeps_nothing_pending(tmp_path):
+    f = _write_schedule(tmp_path, _slots([(14, 21)]))
+    cfg = _cfg()
+    cfg["advanced"]["notifications"]["schedule_reminder_autodelete"] = False
+    msgs, _, after = _run(_ts(13, 45), f, cfg)
+    assert len(msgs) == 1
+    assert after["pending"] == []
