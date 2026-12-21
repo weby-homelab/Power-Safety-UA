@@ -5,7 +5,7 @@ matplotlib==3.9.2
 pillow==13.0.0
 prometheus-client==0.26.0
 tzdata==2026.6
-fastapi==0.165.0
+fastapi==0.165.1
 starlette==1.10.0
 uvicorn==0.50.2
 httptools==0.9.0
@@ -27,8 +27,8 @@ setuptools>=84.2.1
 msgpack>=1.2.2
 
 # --- Observability: OpenTelemetry distributed tracing (optional, opt-in) ---
-opentelemetry-api==1.45.2
-opentelemetry-sdk==1.45.2
-opentelemetry-exporter-otlp-proto-http==1.45.2
-opentelemetry-instrumentation-fastapi==0.66b2
-opentelemetry-instrumentation-requests==0.66b2
+opentelemetry-api==1.45.3
+opentelemetry-sdk==1.45.3
+opentelemetry-exporter-otlp-proto-http==1.45.3
+opentelemetry-instrumentation-fastapi==0.66b3
+opentelemetry-instrumentation-requests==0.66b3
