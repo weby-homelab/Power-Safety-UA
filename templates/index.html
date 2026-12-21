@@ -6,13 +6,13 @@
     
     <!-- SEO & Metadata -->
     <title>Power-Safety-UA | СВІТЛО⚡БЕЗПЕКА — Моніторинг світла та тривог</title>
-    <meta name="description" content="Power-Safety-UA — автономний моніторинг електропостачання, повітряних тривог (Kyiv Air Raid Alert) та якості повітря у Києві в реальному часі.">
-    <meta name="keywords" content="power-safety-ua, світло київ, графік відключень, power outage kyiv, blackout kyiv, повітряна тривога київ, якість повітря київ, моніторинг безпеки">
+    <meta name="description" content="Power-Safety-UA — автономний моніторинг електропостачання, повітряних тривог та якості повітря (AQI) для міст України в реальному часі.">
+    <meta name="keywords" content="power-safety-ua, світло україна, графік відключень, power outage ukraine, blackout monitor, повітряна тривога, якість повітря, моніторинг безпеки">
     <meta name="author" content="Weby Homelab">
     
     <!-- Open Graph -->
     <meta property="og:title" content="Power-Safety-UA | СВІТЛО⚡БЕЗПЕКА">
-    <meta property="og:description" content="Живий моніторинг світла, тривог та якості повітря (AQI) у Києві. Працює автономно.">
+    <meta property="og:description" content="Живий моніторинг світла, повітряних тривог та якості повітря (AQI) для міст України. Працює автономно.">
     <meta property="og:image" content="/static/icon-512.png">
     <meta property="og:url" content="https://power.srvrs.top">
     
@@ -297,7 +297,7 @@
         </div>
         
         <div id="alert-card" class="card alert-unknown" data-state="unknown" role="status" aria-live="polite"><div class="status-row"><div class="status-icon" id="alert-icon">❔</div><div class="status-info"><div class="status-title" id="alert-val">---</div><div class="status-desc" id="alert-status">...</div></div></div></div>
-        <div class="card" style="padding: 0; height: 320px; border: none; background: #000;"><iframe id="alert-map" src="https://alerts.in.ua/?minimal=true" width="100%" height="100%" frameborder="0" style="border:0;" allowfullscreen></iframe></div>
+        <div id="alert-map-card" class="card" style="padding: 0; height: 320px; border: none; background: #000;"><iframe id="alert-map" src="https://alerts.in.ua/?minimal=true" width="100%" height="100%" frameborder="0" style="border:0;" allowfullscreen></iframe></div>
         
         <div id="aq-block">
             <div class="section-header" id="aqi-loc">Якість повітря</div>
@@ -774,14 +774,16 @@
 
                  // Alert level: red takes precedence when both levels are active.
                  const aCard = document.getElementById('alert-card');
+                 const alertMapCard = document.getElementById('alert-map-card');
                  const alertData = data.alert || {};
-                 const explicitAlertType = ['red', 'yellow', 'clear', 'unknown'].includes(alertData.type)
+                 const explicitAlertType = ['red', 'yellow', 'clear', 'unknown', 'disabled'].includes(alertData.type)
                       ? alertData.type
                       : null;
                   const alertType = explicitAlertType || (
                       alertData.status === 'active' ? 'red'
                       : alertData.status === 'warning' ? 'yellow'
                       : alertData.status === 'unknown' ? 'unknown'
+                      : alertData.status === 'disabled' ? 'disabled'
                       : alertData.status === 'clear' ? 'clear'
                       : 'unknown'
                   );
@@ -794,54 +796,63 @@
                       ? ` ${alertAreaName}`
                       : alertLocationValue ? ` ${alertLocationValue}` : '';
                   const isAlert = alertType === 'red' || alertType === 'yellow';
-                 if (aCard) {
-                     if (alertType === 'red') {
-                         aCard.className = 'card alert-red';
-                         aCard.dataset.state = 'red';
-                         document.getElementById('alert-icon').innerText = ICONS.critical;
-                         document.getElementById('alert-val').innerText = translations[currentLang].alertRed;
-                         document.getElementById('alert-status').innerText = translations[currentLang].alertRedDesc + alertLocation;
-                     } else if (alertType === 'yellow') {
-                         aCard.className = 'card alert-yellow';
-                         aCard.dataset.state = 'yellow';
-                         document.getElementById('alert-icon').innerText = ICONS.warning;
-                         document.getElementById('alert-val').innerText = translations[currentLang].alertYellow;
-                         document.getElementById('alert-status').innerText = translations[currentLang].alertYellowDesc + alertLocation;
-                     } else if (alertType === 'unknown') {
-                         aCard.className = 'card alert-unknown';
-                         aCard.dataset.state = 'unknown';
-                         document.getElementById('alert-icon').innerText = ICONS.unknown;
-                         document.getElementById('alert-val').innerText = translations[currentLang].alertUnknown;
-                         document.getElementById('alert-status').innerText = translations[currentLang].alertUnknownDesc;
-                     } else {
-                         aCard.className = 'card alert-clear';
-                         aCard.dataset.state = 'clear';
-                         document.getElementById('alert-icon').innerText = ICONS.clear;
-                         document.getElementById('alert-val').innerText = translations[currentLang].alertQuiet;
-                         document.getElementById('alert-status').innerText = translations[currentLang].alertQuietDesc.replace('{area}', alertAreaName);
-                     }
-                 }
-
-                 const alertCleared = alertType === 'clear' && (
-                      lastAlertStatus === 'red' || lastAlertStatus === 'yellow'
-                  );
-                  const alertDowngrade = alertType === 'yellow' && lastAlertStatus === 'red';
-                  if (
-                      lastAlertStatus !== null &&
-                      alertType !== lastAlertStatus &&
-                      alertType !== 'unknown' &&
-                      (isAlert || alertCleared)
-                  ) {
-                      playDing();
-                      if (document.hasFocus()) triggerHaptic([100, 200, 100]);
-                      const alertMsg = alertDowngrade
-                          ? translations[currentLang].alertPushRedDowngrade
-                          : isAlert
-                              ? `${translations[currentLang].alertPushStart} ${alertLocation}`
-                              : translations[currentLang].alertPushEnd;
-                      sendPush(translations[currentLang].pushTitleAlert, alertMsg);
+                  if (aCard) {
+                      if (alertType === 'disabled') {
+                          aCard.style.display = 'none';
+                          aCard.dataset.state = 'disabled';
+                          if (alertMapCard) alertMapCard.style.display = 'none';
+                      } else {
+                          aCard.style.display = '';
+                          if (alertMapCard) alertMapCard.style.display = '';
+                          if (alertType === 'red') {
+                              aCard.className = 'card alert-red';
+                              aCard.dataset.state = 'red';
+                              document.getElementById('alert-icon').innerText = ICONS.critical;
+                              document.getElementById('alert-val').innerText = translations[currentLang].alertRed;
+                              document.getElementById('alert-status').innerText = translations[currentLang].alertRedDesc + alertLocation;
+                          } else if (alertType === 'yellow') {
+                              aCard.className = 'card alert-yellow';
+                              aCard.dataset.state = 'yellow';
+                              document.getElementById('alert-icon').innerText = ICONS.warning;
+                              document.getElementById('alert-val').innerText = translations[currentLang].alertYellow;
+                              document.getElementById('alert-status').innerText = translations[currentLang].alertYellowDesc + alertLocation;
+                          } else if (alertType === 'unknown') {
+                              aCard.className = 'card alert-unknown';
+                              aCard.dataset.state = 'unknown';
+                              document.getElementById('alert-icon').innerText = ICONS.unknown;
+                              document.getElementById('alert-val').innerText = translations[currentLang].alertUnknown;
+                              document.getElementById('alert-status').innerText = translations[currentLang].alertUnknownDesc;
+                          } else {
+                              aCard.className = 'card alert-clear';
+                              aCard.dataset.state = 'clear';
+                              document.getElementById('alert-icon').innerText = ICONS.clear;
+                              document.getElementById('alert-val').innerText = translations[currentLang].alertQuiet;
+                              document.getElementById('alert-status').innerText = translations[currentLang].alertQuietDesc.replace('{area}', alertAreaName);
+                          }
+                      }
                   }
-                  if (alertType !== 'unknown') lastAlertStatus = alertType;
+
+                  const alertCleared = alertType === 'clear' && (
+                       lastAlertStatus === 'red' || lastAlertStatus === 'yellow'
+                   );
+                   const alertDowngrade = alertType === 'yellow' && lastAlertStatus === 'red';
+                   if (
+                       lastAlertStatus !== null &&
+                       alertType !== lastAlertStatus &&
+                       alertType !== 'unknown' &&
+                       alertType !== 'disabled' &&
+                       (isAlert || alertCleared)
+                   ) {
+                       playDing();
+                       if (document.hasFocus()) triggerHaptic([100, 200, 100]);
+                       const alertMsg = alertDowngrade
+                           ? translations[currentLang].alertPushRedDowngrade
+                           : isAlert
+                               ? `${translations[currentLang].alertPushStart} ${alertLocation}`
+                               : translations[currentLang].alertPushEnd;
+                       sendPush(translations[currentLang].pushTitleAlert, alertMsg);
+                   }
+                   if (alertType !== 'unknown') lastAlertStatus = alertType;
                 
                 // Hide or show AQ block
                 const aqBlock = document.getElementById('aq-block');

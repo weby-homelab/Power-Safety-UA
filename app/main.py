@@ -2054,11 +2054,22 @@ async def admin_data(request: Request):
         )
 
     safe_state = {k: v for k, v in state.items() if k not in ("admin_token",)}
+    from app.locations import (
+        GITHUB_SCHEDULE_REGIONS,
+        YASNO_OPERATORS,
+        get_public_city_presets,
+    )
+
     return {
         "config": config,
         "state": safe_state,
         "logs": logs[-20:][::-1],  # Last 20, newest first
         "version": version,
+        "presets": {
+            "cities": get_public_city_presets(),
+            "yasno_operators": YASNO_OPERATORS,
+            "github_regions": GITHUB_SCHEDULE_REGIONS,
+        },
         "env": {
             "telegram_bot_token_masked": _mask_token(get_telegram_token()),
             "telegram_channel_id": get_telegram_channel_id_cfg(),
@@ -2085,6 +2096,7 @@ async def admin_observability(request: Request):
 @app.post("/api/admin/config")
 @limiter.limit("30/minute")
 async def admin_config_post(request: Request, new_config: AdminConfigRequest):
+    global _api_status_cache, _api_status_cache_time
     if not check_admin_token(request):
         return JSONResponse(
             {"status": "error", "msg": "Access Denied"}, status_code=403
@@ -2124,9 +2136,11 @@ async def admin_config_post(request: Request, new_config: AdminConfigRequest):
 
         await asyncio.to_thread(save_config)
 
-        # Clear cache to reflect changes immediately (AQ, etc.)
+        # Clear cache to reflect changes immediately (AQ, alerts, etc.)
         async with cache_lock:
             CACHE.clear()
+        _api_status_cache = None
+        _api_status_cache_time = 0.0
 
         # Invalidate worker config cache so it picks up changes
         from app.config_runtime import invalidate_config_cache

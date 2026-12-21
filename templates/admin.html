@@ -607,7 +607,17 @@
             <div class="admin-section">
                 <div class="settings-card-title"><i class="fas fa-broadcast-tower"></i> Моніторинг</div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-                    <div class="form-group"><label>Регіон (ID) <span class="info-icon">i<span class="tooltip">Код регіону для джерела Yasno. Наприклад: kyiv</span></span></label><input type="text" id="cfg-region"></div>
+                    <div class="form-group">
+                        <label>Регіон (GitHub) <span class="info-icon">i<span class="tooltip">Код регіону для GitHub-джерела графіків (outage-data-ua): kyiv, kyiv-region, dnipro, odesa, poltava (або порожньо для інших міст).</span></span></label>
+                        <input type="text" id="cfg-region" list="github-regions-list" placeholder="kyiv">
+                        <datalist id="github-regions-list">
+                            <option value="kyiv"></option>
+                            <option value="kyiv-region"></option>
+                            <option value="dnipro"></option>
+                            <option value="odesa"></option>
+                            <option value="poltava"></option>
+                        </datalist>
+                    </div>
                     <div class="form-group"><label>Групи <span class="info-icon">i<span class="tooltip">Номери груп відключень через кому. Приклад: 1, 3, 6</span></span></label><input type="text" id="cfg-groups"></div>
                 </div>
                 <div class="form-group"><label>Chat ID Адміна <span class="info-icon">i<span class="tooltip">Ваш особистий Telegram ID для технічних звітів та підтверджень Safety Net.</span></span></label><input type="text" id="cfg-admin-chat"></div>
@@ -631,6 +641,35 @@
                         <option value="github">GitHub (Пріритет)</option>
                         <option value="custom">Свій URL (Пріоритет)</option>
                     </select>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                    <div class="form-group">
+                        <label>GitHub (ДТЕК)</label>
+                        <select id="cfg-github-enabled">
+                            <option value="true">Увімкнено</option>
+                            <option value="false">Вимкнено</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Yasno API</label>
+                        <select id="cfg-yasno-enabled">
+                            <option value="true">Увімкнено</option>
+                            <option value="false">Вимкнено</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Оператор Yasno <span class="info-icon">i<span class="tooltip">Швидкий вибір регіону та оператора для API Yasno (Київ, Дніпро ДнЕМ/ЦЕК або власні ID).</span></span></label>
+                    <select id="cfg-yasno-operator" onchange="syncYasnoOperatorFields()">
+                        <option value="25:902">Київ — ДТЕК Київські електромережі</option>
+                        <option value="3:301">Дніпро — ДТЕК Дніпровські електромережі (ДнЕМ)</option>
+                        <option value="3:303">Дніпро — ЦЕК</option>
+                        <option value="custom">Інший (ручні ID)</option>
+                    </select>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                    <div class="form-group"><label>Yasno Region ID</label><input type="text" id="cfg-yasno-region-id" placeholder="25" oninput="syncYasnoOperatorSelect()"></div>
+                    <div class="form-group"><label>Yasno DSO ID</label><input type="text" id="cfg-yasno-dso-id" placeholder="902" oninput="syncYasnoOperatorSelect()"></div>
                 </div>
                 <div class="form-group">
                     <label>Custom JSON URL <span class="info-icon">i<span class="tooltip">Посилання на сторонній файл графіка. Використовується, якщо обрано пріоритет 'Свій URL'.</span></span></label>
@@ -660,12 +699,16 @@
                 <div class="form-group"><label>ID Станції <span class="info-icon">i<span class="tooltip">Номер датчика на мапі SaveEcoBot для отримання якості повітря.</span></span></label><input type="text" id="cfg-aq-station"></div>
                 <div class="form-group"><label>Назва локації <span class="info-icon">i<span class="tooltip">Назва вашого району, що відображатиметься в заголовку блоку AQI.</span></span></label><input type="text" id="cfg-aq-name"></div>
                 <div class="form-group">
-                    <label>Місто тривог <span class="info-icon">i<span class="tooltip">Для якого міста відстежувати повітряні тривоги (Alerts.in.ua, JAAM, Ubilling).</span></span></label>
+                    <label>Місто тривог <span class="info-icon">i<span class="tooltip">Для якого міста України відстежувати повітряні тривоги (Alerts.in.ua, JAAM, Ubilling) або повністю вимкнути блок тривог.</span></span></label>
                     <select id="cfg-alert-location">
-                        <option value="kyiv">Київ</option>
-                        <option value="dnipro">Дніпро</option>
+                        <option value="kyiv">м. Київ</option>
+                        <option value="dnipro">м. Дніпро</option>
+                        <option value="off">Вимкнено (без тривог)</option>
                     </select>
                 </div>
+                <button type="button" class="btn btn-outline btn-sm" style="width: 100%; margin-bottom: 15px; background: rgba(255,255,255,0.05);" onclick="applyCityPreset()">
+                    <i class="fas fa-magic"></i> Застосувати пресет міста
+                </button>
                 
                 <label style="color: var(--accent-color); font-size: 0.7rem; margin-bottom: 8px; display: block;">Віджети Дашборду</label>
                 <div style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 5px;">
@@ -835,6 +878,71 @@
         let token = null;
         let authHeaders = { 'Content-Type': 'application/json' };
         let currentConfig = {};
+        let cityPresetsMap = {};
+
+        function normalizeAlertLocation(rawValue, enabled = true) {
+            if (enabled === false || ['false', '0', 'no'].includes(String(enabled).trim().toLowerCase())) {
+                return 'off';
+            }
+            const normalized = String(rawValue || '').trim().toLowerCase().replace(/-/g, '_');
+            if (['off', 'disabled', 'none'].includes(normalized)) return 'off';
+            return normalized;
+        }
+
+        function syncYasnoOperatorFields() {
+            const opEl = document.getElementById('cfg-yasno-operator');
+            if (!opEl || opEl.value === 'custom') return;
+            const [regionId, dsoId] = opEl.value.split(':');
+            const rEl = document.getElementById('cfg-yasno-region-id');
+            const dEl = document.getElementById('cfg-yasno-dso-id');
+            if (rEl && regionId) rEl.value = regionId;
+            if (dEl && dsoId) dEl.value = dsoId;
+        }
+
+        function syncYasnoOperatorSelect() {
+            const opEl = document.getElementById('cfg-yasno-operator');
+            const rEl = document.getElementById('cfg-yasno-region-id');
+            const dEl = document.getElementById('cfg-yasno-dso-id');
+            if (!opEl || !rEl || !dEl) return;
+            const candidate = `${rEl.value.trim()}:${dEl.value.trim()}`;
+            const matches = Array.from(opEl.options).some((o) => o.value === candidate);
+            opEl.value = matches ? candidate : 'custom';
+        }
+
+        function applyCityPreset() {
+            const alertSelect = document.getElementById('cfg-alert-location');
+            if (!alertSelect) return;
+            const key = alertSelect.value;
+            const preset = cityPresetsMap[key];
+            if (!preset || key === 'off') {
+                alert('Оберіть конкретне місто, щоб підставити його координати та джерела графіків.');
+                return;
+            }
+            const setRaw = (id, val) => {
+                const el = document.getElementById(id);
+                if (el) el.value = val !== undefined && val !== null ? String(val) : '';
+            };
+            if (preset.lat) setRaw('cfg-lat', preset.lat);
+            if (preset.lon) setRaw('cfg-lon', preset.lon);
+            if (preset.label) setRaw('cfg-aq-name', preset.label);
+            setRaw('cfg-region', preset.schedule_region || '');
+            setRaw('cfg-github-enabled', preset.github_enabled ? 'true' : 'false');
+            setRaw('cfg-yasno-enabled', preset.yasno_enabled ? 'true' : 'false');
+            if (preset.yasno_enabled && preset.yasno_region_id && preset.yasno_dso_id) {
+                setRaw('cfg-yasno-region-id', preset.yasno_region_id);
+                setRaw('cfg-yasno-dso-id', preset.yasno_dso_id);
+                syncYasnoOperatorSelect();
+            }
+            if (!preset.kyiv_radiation) {
+                setRaw('adv-db-rad', 'false');
+            }
+            const notes = [];
+            if (preset.yasno_enabled) notes.push('Yasno увімкнено');
+            if (preset.github_enabled && preset.schedule_region) notes.push(`GitHub: ${preset.schedule_region}`);
+            if (!preset.yasno_enabled && !preset.github_enabled) notes.push('джерела графіків вимкнено (можна вказати Custom URL)');
+            if (!preset.kyiv_radiation) notes.push('віджет радіації Києва вимкнено');
+            alert(`Пресет «${preset.label}» застосовано (${notes.join(', ')}). Натисніть «Зберегти», щоб записати зміни.`);
+        }
 
         function getAuthHeaders() {
             const currentToken = sessionStorage.getItem('admin_token') || token;
@@ -1160,6 +1268,63 @@
                 setVal('cfg-admin-chat', config.settings.admin_chat_id);
                 setVal('cfg-sn-timeout', config.settings.safety_net_timeout);
                 setVal('cfg-push-interval', config.settings.push_interval);
+
+                // Populate dynamic city presets and Yasno operators from backend
+                if (data.presets && Array.isArray(data.presets.cities)) {
+                    cityPresetsMap = {};
+                    const alertSelect = document.getElementById('cfg-alert-location');
+                    const prevFocused = alertSelect && document.activeElement === alertSelect;
+                    if (alertSelect && !prevFocused) {
+                        alertSelect.innerHTML = '';
+                        data.presets.cities.forEach((city) => {
+                            cityPresetsMap[city.key] = city;
+                            const opt = document.createElement('option');
+                            opt.value = city.key;
+                            opt.textContent = city.label;
+                            alertSelect.appendChild(opt);
+                        });
+                    } else {
+                        data.presets.cities.forEach((city) => {
+                            cityPresetsMap[city.key] = city;
+                        });
+                    }
+                }
+                if (data.presets && Array.isArray(data.presets.github_regions)) {
+                    const dl = document.getElementById('github-regions-list');
+                    if (dl) {
+                        dl.innerHTML = '';
+                        data.presets.github_regions.forEach((reg) => {
+                            const opt = document.createElement('option');
+                            opt.value = reg;
+                            dl.appendChild(opt);
+                        });
+                    }
+                }
+                if (data.presets && Array.isArray(data.presets.yasno_operators)) {
+                    const opSelect = document.getElementById('cfg-yasno-operator');
+                    if (opSelect && document.activeElement !== opSelect) {
+                        opSelect.innerHTML = '';
+                        data.presets.yasno_operators.forEach((op) => {
+                            const opt = document.createElement('option');
+                            opt.value = op.id;
+                            opt.textContent = op.label;
+                            opSelect.appendChild(opt);
+                        });
+                        const customOpt = document.createElement('option');
+                        customOpt.value = 'custom';
+                        customOpt.textContent = 'Інший (ручні ID)';
+                        opSelect.appendChild(customOpt);
+                    }
+                }
+
+                // Schedule sources
+                const ghSrc = (config.sources && config.sources.github) || {};
+                const ysSrc = (config.sources && config.sources.yasno) || {};
+                setVal('cfg-github-enabled', ghSrc.enabled !== false ? 'true' : 'false');
+                setVal('cfg-yasno-enabled', ysSrc.enabled !== false ? 'true' : 'false');
+                setVal('cfg-yasno-region-id', ysSrc.region_id || '25');
+                setVal('cfg-yasno-dso-id', ysSrc.dso_id || '902');
+                syncYasnoOperatorSelect();
                 
                 // AQI & Geo
                 if (config.sources && config.sources.air_quality) {
@@ -1169,9 +1334,9 @@
                     setVal('cfg-lon', config.sources.air_quality.lon);
                 }
                 {
-                    // Normalize like the backend (trim + lowercase); unsupported values fall back to kyiv.
-                    const rawAlertLocation = (config.sources && config.sources.air_raid && config.sources.air_raid.location) || '';
-                    const alertLocation = String(rawAlertLocation).trim().toLowerCase();
+                    // Normalize like the backend (trim + lowercase + enabled flag); unsupported values fall back to kyiv.
+                    const airRaidCfg = (config.sources && config.sources.air_raid) || {};
+                    const alertLocation = normalizeAlertLocation(airRaidCfg.location, airRaidCfg.enabled);
                     const alertSelect = document.getElementById('cfg-alert-location');
                     const supportedAlertLocations = alertSelect ? Array.from(alertSelect.options, (o) => o.value) : [];
                     setVal('cfg-alert-location', supportedAlertLocations.includes(alertLocation) ? alertLocation : 'kyiv');
@@ -1397,8 +1562,17 @@
                 config.sources.air_quality.location_name = getVal('cfg-aq-name').trim();
                 config.sources.air_quality.lat = getCoord('cfg-lat');
                 config.sources.air_quality.lon = getCoord('cfg-lon');
-                if (!config.sources.air_raid) config.sources.air_raid = {};
-                config.sources.air_raid.location = getVal('cfg-alert-location') || 'kyiv';
+                if (!config.sources.github) config.sources.github = { name: 'ДТЕК' };
+                config.sources.github.enabled = getVal('cfg-github-enabled') === 'true';
+                if (!config.sources.yasno) config.sources.yasno = { name: 'Yasno' };
+                config.sources.yasno.enabled = getVal('cfg-yasno-enabled') === 'true';
+                config.sources.yasno.region_id = getVal('cfg-yasno-region-id').trim() || '25';
+                config.sources.yasno.dso_id = getVal('cfg-yasno-dso-id').trim() || '902';
+                const selectedAlertLocation = getVal('cfg-alert-location') || 'kyiv';
+                config.sources.air_raid = {
+                    location: selectedAlertLocation,
+                    enabled: selectedAlertLocation !== 'off'
+                };
 
                 config.advanced.retention = {
                     event_log_days: getNum('adv-ret-log', 30),

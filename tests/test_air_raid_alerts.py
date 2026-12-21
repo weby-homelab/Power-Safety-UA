@@ -1317,7 +1317,7 @@ def test_get_air_raid_alert_unknown_location_falls_back_to_kyiv():
     response.json.return_value = {
         "alerts": [{"n": "🔴 Київ", "m": "Повітряна тривога"}]
     }
-    cfg = {"sources": {"air_raid": {"location": "lviv"}}}
+    cfg = {"sources": {"air_raid": {"location": "unknown_city"}}}
 
     with (
         patch("app.light_service.get_config", return_value=cfg),
@@ -1576,3 +1576,414 @@ def test_location_change_does_not_duplicate_closed_history():
 
     assert len(log) == 2
     daily.assert_not_called()
+
+
+# --- Retry safety on failed state save -------------------------------------
+
+
+def test_location_change_state_save_failure_retry_does_not_close_or_duplicate_new_city_alert():
+    """If save_state fails after writing Kyiv clear + Dnipro active, retry must not re-close Dnipro."""
+    import asyncio
+    import time as _time
+    from app.light_service import _alerts_loop_iteration, state
+
+    kyiv_start = _time.time() - 3600
+    persisted_state = {
+        "status": "up",
+        "alert_status": "active",
+        "alert_type": "red",
+        "alert_types": ["red"],
+        "alert_start_times": {"red": kyiv_start},
+        "alert_start_time": kyiv_start,
+        # No alert_location: legacy Kyiv state.
+    }
+    state.clear()
+    state.update(persisted_state)
+    air_raid_log = [{"timestamp": kyiv_start, "event": "active", "alert_type": "red"}]
+    captured_messages = []
+    save_attempts = {"count": 0}
+
+    async def mock_load_json(path, default=None):
+        if "state" in path:
+            return dict(persisted_state)
+        if "air_raid_log" in path:
+            return list(air_raid_log)
+        return default
+
+    async def mock_save_json(path, data):
+        if "air_raid_log" in path:
+            air_raid_log[:] = data
+        return True
+
+    async def mock_save_state():
+        save_attempts["count"] += 1
+        if save_attempts["count"] == 1:
+            return False
+        persisted_state.clear()
+        persisted_state.update(state)
+        return True
+
+    dnipro_red = {
+        "city": True,
+        "region": True,
+        "status": "active",
+        "type": "red",
+        "types": ["red"],
+        "location": "м. Дніпро",
+        "area": "м. Дніпро",
+        "location_key": "dnipro",
+    }
+
+    with (
+        patch("app.light_service.get_air_raid_alert", return_value=dnipro_red),
+        patch(
+            "app.light_service.StorageUtils.load_json_async", side_effect=mock_load_json
+        ),
+        patch(
+            "app.light_service.StorageUtils.save_json_async", side_effect=mock_save_json
+        ),
+        patch("app.light_service.save_state", side_effect=mock_save_state),
+        patch("app.light_service.load_state", return_value=None),
+        patch("app.light_service._executor.submit", side_effect=lambda f, *a: f(*a)),
+        patch("app.light_service.trigger_daily_report_update"),
+        patch("app.light_service.trigger_weekly_report_update"),
+        patch(
+            "app.light_service.send_telegram",
+            side_effect=lambda msg: captured_messages.append(msg),
+        ),
+        patch(
+            "app.light_service.get_config",
+            return_value={
+                "advanced": {"notifications": {"telegram_air_raid_alerts": True}}
+            },
+        ),
+    ):
+        # Iteration 1: closes Kyiv, appends Dnipro active, then state save fails.
+        asyncio.run(_alerts_loop_iteration())
+        first_dnipro_ts = air_raid_log[-1]["timestamp"]
+        # Iteration 2: reloads old persisted Kyiv state; must NOT close/reopen Dnipro,
+        # and emits the unsent Dnipro start notification exactly once.
+        asyncio.run(_alerts_loop_iteration())
+        # Iteration 3: state is now persisted as Dnipro red; must be a complete no-op.
+        asyncio.run(_alerts_loop_iteration())
+
+    events = [
+        (e.get("event"), e.get("reason"), e.get("location")) for e in air_raid_log
+    ]
+    assert events == [
+        ("active", None, None),
+        ("clear", "location_change", "kyiv"),
+        ("active", None, "dnipro"),
+    ]
+    assert save_attempts["count"] == 2
+    assert persisted_state["alert_location"] == "dnipro"
+    assert persisted_state["alert_type"] == "red"
+    assert persisted_state["alert_start_times"]["red"] == first_dnipro_ts
+    assert len(captured_messages) == 1
+    assert "Дніпро" in captured_messages[0]
+
+
+def test_location_change_to_clear_state_save_failure_retry_is_idempotent():
+    import asyncio
+    from app.light_service import _alerts_loop_iteration, state
+
+    persisted_state = {
+        "alert_status": "active",
+        "alert_type": "red",
+        "alert_types": ["red"],
+    }
+    state.clear()
+    state.update(persisted_state)
+    air_raid_log = [{"timestamp": 1000.0, "event": "active", "alert_type": "red"}]
+    save_attempts = {"count": 0}
+
+    async def mock_load_json(path, default=None):
+        if "state" in path:
+            return dict(persisted_state)
+        if "air_raid_log" in path:
+            return list(air_raid_log)
+        return default
+
+    async def mock_save_json(path, data):
+        if "air_raid_log" in path:
+            air_raid_log[:] = data
+        return True
+
+    async def mock_save_state():
+        save_attempts["count"] += 1
+        if save_attempts["count"] == 1:
+            return False
+        persisted_state.clear()
+        persisted_state.update(state)
+        return True
+
+    with (
+        patch("app.light_service.get_air_raid_alert", return_value=DNIPRO_CLEAR),
+        patch(
+            "app.light_service.StorageUtils.load_json_async", side_effect=mock_load_json
+        ),
+        patch(
+            "app.light_service.StorageUtils.save_json_async", side_effect=mock_save_json
+        ),
+        patch("app.light_service.save_state", side_effect=mock_save_state),
+        patch("app.light_service.load_state", return_value=None),
+        patch("app.light_service.send_telegram", Mock()),
+        patch("app.light_service.trigger_daily_report_update"),
+        patch("app.light_service.trigger_weekly_report_update"),
+    ):
+        asyncio.run(_alerts_loop_iteration())
+        asyncio.run(_alerts_loop_iteration())
+
+    assert [(e["event"], e.get("reason")) for e in air_raid_log] == [
+        ("active", None),
+        ("clear", "location_change"),
+    ]
+    assert persisted_state["alert_location"] == "dnipro"
+    assert persisted_state["alert_type"] == "clear"
+
+
+# --- Disabled mode ('off') --------------------------------------------------
+
+
+def test_get_air_raid_alert_disabled_makes_no_http_requests():
+    for cfg in (
+        {"sources": {"air_raid": {"location": "off"}}},
+        {"sources": {"air_raid": {"location": "disabled"}}},
+        {"sources": {"air_raid": {"location": "none"}}},
+        {"sources": {"air_raid": {"location": "dnipro", "enabled": False}}},
+    ):
+        mock_get = Mock()
+        with (
+            patch("app.light_service.get_config", return_value=cfg),
+            patch("app.light_service.requests.get", mock_get),
+        ):
+            result = get_air_raid_alert()
+
+        mock_get.assert_not_called()
+        assert result["type"] == "disabled"
+        assert result["status"] == "disabled"
+        assert result["location_key"] == "off"
+        assert result["enabled"] is False
+
+
+def test_alerts_loop_switch_to_disabled_closes_history_silently_and_idempotently():
+    log = [{"timestamp": 1000.0, "event": "active", "alert_type": "red"}]
+    disabled_alert = {
+        "city": False,
+        "region": False,
+        "status": "disabled",
+        "type": "disabled",
+        "types": [],
+        "location": "Вимкнено",
+        "area": "",
+        "area_en": "",
+        "location_key": "off",
+        "enabled": False,
+    }
+    state_after, daily, send = _run_location_switch(
+        {"alert_status": "active", "alert_type": "red", "alert_types": ["red"]},
+        log,
+        disabled_alert,
+    )
+
+    assert [(e["event"], e.get("reason")) for e in log] == [
+        ("active", None),
+        ("clear", "location_change"),
+    ]
+    assert state_after["alert_location"] == "off"
+    assert state_after["alert_status"] == "disabled"
+    assert state_after["alert_type"] == "disabled"
+    assert state_after["alert_types"] == []
+    daily.assert_called_once()
+    send.assert_not_called()
+
+    # Subsequent poll while already disabled is a no-op.
+    _, daily2, send2 = _run_location_switch(dict(state_after), log, disabled_alert)
+    assert len(log) == 2
+    daily2.assert_not_called()
+    send2.assert_not_called()
+
+
+# --- Multi-city Ukraine coverage -------------------------------------------
+
+
+def test_parse_typed_alerts_kharkiv_and_jaam_vs_ubilling_fallback():
+    city_rec = [{"t": "c", "luid": 6293, "lruid": 124, "loi": 2, "n": "м. Харків"}]
+    other_raion = [{"t": "r", "luid": 122, "loi": 2, "n": "Чугуївський"}]
+    oblast_wide = [{"t": "o", "luid": 22}]
+
+    assert parse_typed_alerts(city_rec, location_key="kharkiv")["city"] is True
+    assert parse_typed_alerts(oblast_wide, location_key="kharkiv")["city"] is True
+    res_other = parse_typed_alerts(other_raion, location_key="kharkiv")
+    assert res_other["city"] is False
+    assert res_other["region"] is True
+
+    # JAAM has dedicated Kharkiv city key.
+    jaam_states = {
+        "м. Харків та Харківська територіальна громада": {"enabled": True},
+        "Харківська область": {"enabled": True},
+    }
+    jaam_res = parse_alert_states(jaam_states, "enabled", location_key="kharkiv")
+    assert jaam_res["city"] is True
+    assert jaam_res["type"] == "red"
+
+    # Ubilling only has oblast key -> unknown, not false clear.
+    ubilling_states = {"Харківська область": {"alertnow": False}}
+    ub_res = parse_alert_states(ubilling_states, "alertnow", location_key="kharkiv")
+    assert ub_res["type"] == "unknown"
+
+
+def test_parse_typed_alerts_zaporizhzhia_and_jaam_vs_ubilling():
+    city_rec = [{"t": "c", "luid": 5564, "lruid": 149, "loi": 16}]
+    assert parse_typed_alerts(city_rec, location_key="zaporizhzhia")["city"] is True
+
+    jaam_states = {
+        "м. Запоріжжя та Запорізька територіальна громада": {"enabled": False},
+        "Запорізька область": {"enabled": True},
+    }
+    jaam_res = parse_alert_states(jaam_states, "enabled", location_key="zaporizhzhia")
+    assert jaam_res["city"] is False
+    assert jaam_res["region"] is True
+    assert jaam_res["type"] == "clear"
+
+    ub_res = parse_alert_states(
+        {"Запорізька область": {"alertnow": False}},
+        "alertnow",
+        location_key="zaporizhzhia",
+    )
+    assert ub_res["type"] == "unknown"
+
+
+def test_parse_typed_alerts_regional_centers_and_kyiv_oblast():
+    # Lviv: raion 90 is city, raion 89 (Stryi) is region-only, oblast t='o' is city.
+    assert (
+        parse_typed_alerts([{"t": "r", "luid": 90, "loi": 19}], location_key="lviv")[
+            "city"
+        ]
+        is True
+    )
+    lviv_other = parse_typed_alerts(
+        [{"t": "r", "luid": 89, "loi": 19}], location_key="lviv"
+    )
+    assert lviv_other["city"] is False
+    assert lviv_other["region"] is True
+    assert (
+        parse_typed_alerts([{"t": "o", "luid": 27}], location_key="lviv")["city"]
+        is True
+    )
+
+    # Odesa, Poltava, Vinnytsia, Kryvyi Rih
+    assert (
+        parse_typed_alerts([{"t": "r", "luid": 104, "loi": 17}], location_key="odesa")[
+            "city"
+        ]
+        is True
+    )
+    assert (
+        parse_typed_alerts(
+            [{"t": "r", "luid": 109, "loi": 18}], location_key="poltava"
+        )["city"]
+        is True
+    )
+    assert (
+        parse_typed_alerts(
+            [{"t": "r", "luid": 36, "loi": 3}], location_key="vinnytsia"
+        )["city"]
+        is True
+    )
+    assert (
+        parse_typed_alerts(
+            [{"t": "r", "luid": 46, "loi": 5}], location_key="kryvyi_rih"
+        )["city"]
+        is True
+    )
+
+    # Kyiv Oblast matches luid 14 / loi 8 / JAAM oblast key.
+    assert (
+        parse_typed_alerts([{"t": "o", "luid": 14}], location_key="kyiv_region")["city"]
+        is True
+    )
+    assert (
+        parse_typed_alerts(
+            [{"t": "r", "luid": 75, "loi": 8}], location_key="kyiv_region"
+        )["city"]
+        is True
+    )
+    assert (
+        parse_alert_states(
+            {"Київська область": {"enabled": True}},
+            "enabled",
+            location_key="kyiv_region",
+        )["city"]
+        is True
+    )
+
+    # Kyiv city MUST still isolate Kyiv Oblast as region-only.
+    kyiv_res = parse_typed_alerts([{"t": "o", "luid": 14}], location_key="kyiv")
+    assert kyiv_res["city"] is False
+    assert kyiv_res["region"] is True
+
+
+def test_admin_data_exposes_city_presets_and_config_preserves_sources():
+    from app.locations import get_public_city_presets
+    from app.models import AdminConfigRequest
+
+    presets = get_public_city_presets()
+    keys = {p["key"] for p in presets}
+    assert {
+        "kyiv",
+        "kyiv_region",
+        "dnipro",
+        "kryvyi_rih",
+        "kharkiv",
+        "odesa",
+        "lviv",
+        "zaporizhzhia",
+        "poltava",
+        "off",
+    }.issubset(keys)
+
+    req = AdminConfigRequest(
+        sources={
+            "air_raid": {"location": "dnipro", "enabled": True},
+            "yasno": {
+                "enabled": True,
+                "name": "Yasno",
+                "region_id": "3",
+                "dso_id": "301",
+            },
+            "github": {"enabled": True, "name": "ДТЕК"},
+        }
+    )
+    dumped = req.get_app_config().model_dump()
+    assert dumped["sources"]["air_raid"] == {"location": "dnipro", "enabled": True}
+    assert dumped["sources"]["yasno"]["region_id"] == "3"
+    assert dumped["sources"]["yasno"]["dso_id"] == "301"
+    assert dumped["sources"]["github"]["enabled"] is True
+
+
+def test_admin_data_endpoint_includes_presets_payload(tmp_path):
+    from fastapi.testclient import TestClient
+    from app import main
+
+    client = TestClient(main.app)
+    token = "test-admin-token-123456"
+    with (
+        patch.object(main, "DATA_DIR", str(tmp_path)),
+        patch.object(main, "EVENT_LOG_FILE", str(tmp_path / "event_log.json")),
+        patch.object(main, "check_admin_token", return_value=True),
+        patch.object(main, "load_state", return_value=None),
+        patch.dict(main.state, {"admin_token": token}, clear=False),
+    ):
+        resp = client.get("/api/admin/data")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "presets" in data
+    city_keys = {c["key"] for c in data["presets"]["cities"]}
+    assert "kyiv" in city_keys
+    assert "dnipro" in city_keys
+    assert "lviv" in city_keys
+    assert "off" in city_keys
+    assert any(op["id"] == "3:301" for op in data["presets"]["yasno_operators"])
+    assert "dnipro" in data["presets"]["github_regions"]

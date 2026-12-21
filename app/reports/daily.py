@@ -812,7 +812,11 @@ def get_daily_aqi_stats(target_date, now_time=None, data_dir=DATA_DIR):
             from app.config_runtime import get_config
 
             cfg = get_config()
-            aq_cfg = cfg.get("air_quality", {})
+            aq_cfg = (
+                cfg.get("sources", {}).get("air_quality")
+                or cfg.get("air_quality")
+                or {}
+            )
             lat = aq_cfg.get("lat", "50.408")
             lon = aq_cfg.get("lon", "30.400")
             date_str = target_date.strftime("%Y-%m-%d")
