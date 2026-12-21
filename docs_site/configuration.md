@@ -11,15 +11,15 @@ Docker secrets у `/run/secrets`).
 | `TELEGRAM_CHANNEL_ID` | — | ID каналу для публікації (підтримує аліас `TELEGRAM_CHAT_ID`). |
 | `TELEGRAM_WEBHOOK_SECRET` | — | Секрет для перевірки вебхуків Telegram API. |
 | `ADMIN_CHAT_ID` | — | Чат для адміністративних сповіщень. |
-| `DATA_DIR` | `data` | Каталог збереження БД/логів/конфігурації. |
+| `DATA_DIR` | `data` | Каталог атомарного сховища JSON Flat-DB, логів, історії напруги та бекапів. |
 | `SECRET_KEY` | — | Секрет сесій/API/Heartbeat (обов'язково задавати!). |
 | `VAPID_PRIVATE_KEY` / `VAPID_PUBLIC_KEY` | — | Ключі Web Push (VAPID). |
 | `VAPID_CONTACT_EMAIL` | `contact@weby.guru` | Контакт для VAPID. |
 | `SCHEDULE_API_URL` | — | Кастомне джерело графіків відключень. |
-| `ALERTS_API_URL` | alerts.in.ua | Основне джерело тривог. |
-| `TYPED_ALERTS_API_URL` | etryvoga | Джерело типізованих загроз (БПЛА, балістика, тактична авіація). |
-| `JAAM_ALERTS_API_URL` | jaam.net.ua | Резервне джерело швидкої крос-перевірки тривог. |
-| `RADIATION_FALLBACK_URL` | SaveEcoBot | Резервне джерело радіаційного фону. |
+| `TYPED_ALERTS_API_URL` | `https://api.alerts.in.ua/v3/alerts/active.json` | Основне джерело типізованих тривог Alerts.in.ua v3 (25 міст/регіонів, жовтий/червоний рівні). |
+| `JAAM_ALERTS_API_URL` | `https://jaam.net.ua/alerts_statuses_v1.json` | Резервне джерело крос-перевірки тривог (виділені ключі для Києва, Харкова та Запоріжжя). |
+| `ALERTS_API_URL` | `https://ubilling.net.ua/aerialalerts/` | Резервне legacy-джерело тривог (Ubilling; покриття міста Київ та області). |
+| `RADIATION_FALLBACK_URL` | — | Опціональний JSON-endpoint із полем `radiation` для резервування київського датчика (`air-api.kyivcity.gov.ua`). |
 | `POWER_SAFETY_IMAGE` | webyhomelab/power-safety-ua:latest | Іммутабельний тег або sha256 digest образу в Compose. |
 | `ALLOWED_ORIGINS` | `https://power.srvrs.top,http://localhost:5050` | CORS-оріджини (через кому). |
 | `PORT_BINDING` | `127.0.0.1` | Прив'язка порту контейнера (безпека). |
@@ -69,6 +69,29 @@ Docker secrets у `/run/secrets`).
    `{group: {date: {slots, status}}}`.
 4. **Режим лише моніторингу світла** — вимкніть Yasno та GitHub; система
    відстежуватиме реальні відключення/увімкнення, напругу, погоду, AQI та тривоги.
+
+## Телеметрія напруги (ДСТУ EN 50160)
+
+Пристрій моніторингу (інвертор, реле напруги, роутер) може передавати
+опціональні query-параметри `voltage` (миттєве значення) та `avg_voltage`
+(середнє після стабілізації) у запитах `GET /api/push/{key}` або
+`GET /api/ping/{key}`:
+
+```text
+GET /api/push/<SECRET_KEY>?voltage=221.5&avg_voltage=220.4
+```
+
+- **Валідація та зберігання:** приймаються значення в діапазоні `50–350 В`;
+  вибірки атомарно записуються в `data/voltage_history.json` під блокуванням
+  `fcntl.flock` і зберігаються протягом **14 днів**.
+- **Округлення та пороги ДСТУ EN 50160 (230 В ±10%):** значення округлюються
+  до цілих вольт (`ROUND_HALF_UP`):
+  - `207–253 В` — `✅ Напруга в нормі`;
+  - `170–206 В` або `254–265 В` — `⚠️ Напруга нижче/вище норми` (`⚠️ Напруга нестабільна` для різноспрямованих добових відхилень);
+  - `< 170 В` або `> 265 В` — `✴️ Напруга критична`.
+- **Відображення:** статус автоматично додається у сповіщення про відновлення
+  світла, підписи 10-хвилинного live-моніторингу та фінальний добовий звіт
+  (сер./мін./макс.).
 
 ## Спостережуваність (Observability)
 

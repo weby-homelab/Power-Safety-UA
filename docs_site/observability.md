@@ -13,9 +13,23 @@ Power-Safety-UA надає три рівні спостережуваності:
 - `power_telegram_messages_total{type}`
 - `power_air_raid_alerts_total{status}`
 - `power_loop_health{loop_name}`
+- `power_schedule_syncs_total{status}`
+- `power_push_notifications_total`
+- `power_state_save_errors_total`
+- `power_report_generation_errors_total{report_type}`
 - …та інші.
 
 Підключіть Prometheus / Grafana до `http://host:5050/metrics`.
+
+## Перевірки працездатності (Health Checks)
+
+| Ендпоінт / файл | Призначення |
+| --- | --- |
+| `GET /health` | Базова liveness-перевірка (`{"status": "ok"}`). |
+| `GET /health/live` | Liveness-проба веб-сервісу (Docker/Cloudflare). |
+| `GET /health/ready` | Readiness-проба (перевіряє доступність запису в `DATA_DIR`; `503` при збої). |
+| `GET /health/worker` | Стан фонових циклів воркера (`503`, якщо цикли зупинено). |
+| `data/worker_heartbeat` | Мітка активності фонового воркера; Docker healthcheck вимагає оновлення новішого за `120 с`. |
 
 ## Логи (структуровані)
 
