@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Autonomous power, air-raid, and AQI monitoring system for Kyiv — deployment, configuration, and operations guide.">
+        <meta name="description" content="Autonomous power, grid voltage, air-raid (25 Ukrainian cities), and AQI monitoring system for Ukraine — deployment, configuration, and operations guide.">
       
       
         <meta name="author" content="Weby Homelab">
@@ -577,6 +577,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#en-50160" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Як передавати напругу мережі (ДСТУ EN 50160)?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#quiet-mode" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -699,6 +710,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#en-50160" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Як передавати напругу мережі (ДСТУ EN 50160)?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#quiet-mode" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -766,8 +788,18 @@ secrets.</p>
 - <strong>Погода, AQI та швидке налаштування:</strong> у <code>/admin</code> можна обрати місто і
   натиснути «Застосувати пресет міста», щоб автоматично підставити координати,
   доступні джерела графіків і вимкнути київський датчик радіації.</p>
+<h3 id="en-50160">Як передавати напругу мережі (ДСТУ EN 50160)?<a class="headerlink" href="#en-50160" title="Permanent link">&para;</a></h3>
+<p>Додайте опціональні query-параметри <code>voltage</code> (миттєве значення) та/або
+<code>avg_voltage</code> (середнє після стабілізації) у діапазоні <code>50–350 В</code> до запиту
+push-heartbeat:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>GET /api/push/&lt;SECRET_KEY&gt;?voltage=221.5&amp;avg_voltage=220.4
+</code></pre></div>
+<p>Вибірки атомарно зберігаються в <code>data/voltage_history.json</code> протягом 14 днів,
+округлюються до цілих вольт і класифікуються за ДСТУ EN 50160 (<code>✅</code>, <code>⚠️</code>, <code>✴️</code>).
+Детальніше див. у <a href="../api-reference/">API Reference</a> та
+<a href="../configuration/">Configuration</a>.</p>
 <h3 id="quiet-mode">Як працює Режим Спокою (Quiet Mode)?<a class="headerlink" href="#quiet-mode" title="Permanent link">&para;</a></h3>
-<p>Система автоматично переходить у стан спокою (<code>quiet</code>), якщо за останні 24 години не було відключень світла та відсутні заплановані графіки обмежень (або якщо режим увімкнено примусово через адмінку). У цьому режимі бот пригнічує реактивні сповіщення про мережу та <strong>повністю глушить повітряні тривоги</strong> у каналі, щоб не турбувати підписників. Фінальні добові та щопонеділкові тижневі звіти доставляються за розкладом із транзакційною персистентністю.</p>
+<p>Система автоматично переходить у стан спокою (<code>quiet</code>), якщо за останні 24 години не було відключень світла та відсутні заплановані графіки обмежень (або якщо режим увімкнено примусово через адмінку). У цьому режимі бот пригнічує реактивні сповіщення про мережу (Telegram та Web Push) і <strong>повністю глушить повітряні тривоги</strong> у Telegram-каналі, щоб не турбувати підписників. Фінальні добові та щопонеділкові тижневі звіти доставляються за розкладом із транзакційною персистентністю (<code>report_delivery_state.json</code>, блокування <code>fcntl.flock</code>).</p>
 <h3 id="_3">Ліцензія?<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h3>
 <p>GPL-3.0-only. Див. <a href="https://github.com/weby-homelab/Power-Safety-UA/blob/main/LICENSE">LICENSE</a>.</p>
 

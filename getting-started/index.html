@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Autonomous power, air-raid, and AQI monitoring system for Kyiv — deployment, configuration, and operations guide.">
+        <meta name="description" content="Autonomous power, grid voltage, air-raid (25 Ukrainian cities), and AQI monitoring system for Ukraine — deployment, configuration, and operations guide.">
       
       
         <meta name="author" content="Weby Homelab">
@@ -766,6 +766,8 @@
    Введіть отриманий токен у мобільну Glassmorphism-картку авторизації. Токен зберігається виключно в <code>sessionStorage</code> вашого браузера та передається через заголовок <code>X-Admin-Token</code> або <code>Authorization: Bearer &lt;token&gt;</code>.</li>
 <li><strong>Гігієна URL:</strong><br />
    Ви можете відкрити панель за посиланням з параметром <code>?t=&lt;TOKEN&gt;</code> або <code>#t=&lt;TOKEN&gt;</code> — система миттєво очистить токен з адресного рядка за допомогою <code>history.replaceState</code>.</li>
+<li><strong>Швидке налаштування для вашого міста:</strong><br />
+   Оберіть місто (25 пресетів по всій Україні або режим <code>off</code> для вимкнення тривог) і натисніть <strong>«Застосувати пресет міста»</strong>, а потім «Зберегти». Детальніше див. у розділі <a href="../configuration/">Configuration</a>.</li>
 </ol>
 <h2 id="_2">Детальна інструкція<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
 <p>Повну покрокову інструкцію див. у

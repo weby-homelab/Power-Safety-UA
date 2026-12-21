@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Autonomous power, air-raid, and AQI monitoring system for Kyiv — deployment, configuration, and operations guide.">
+        <meta name="description" content="Autonomous power, grid voltage, air-raid (25 Ukrainian cities), and AQI monitoring system for Ukraine — deployment, configuration, and operations guide.">
       
       
         <meta name="author" content="Weby Homelab">
@@ -632,20 +632,20 @@
 
 <h1 id="power-safety-ua">СВІТЛО⚡БЕЗПЕКА / POWER-SAFETY-UA<a class="headerlink" href="#power-safety-ua" title="Permanent link">&para;</a></h1>
 <p><strong>Power-Safety-UA</strong> (колишній <em>Flash Monitor Kyiv</em>) — професійна автономна система
-моніторингу критичної інфраструктури та екологічної безпеки для Києва.</p>
+моніторингу критичної інфраструктури та екологічної безпеки для всієї України.</p>
 <p>Проєкт забезпечує:</p>
 <ul>
-<li>⚡ Прецизійний моніторинг електропостачання в реальному часі.</li>
-<li>🗓 Інтелектуальну обробку графіків відключень (DTEK / Yasno).</li>
-<li>🚨 Відстеження повітряних тривог (жовтий/червоний рівні, загрози БПЛА/балістики/авіації).</li>
-<li>🔇 Режим спокою (Quiet Mode) з повним глушінням тривог під час стабільної мережі.</li>
-<li>🌫 Моніторинг якості повітря (AQI) та радіаційного фону (резервування SaveEcoBot).</li>
-<li>🔔 Сповіщення через Telegram та Web Push.</li>
-<li>📊 Автономну адмін-панель (Glassmorphism з токен-автентифікацією) і PWA-дашборд.</li>
+<li>⚡ Моніторинг електропостачання та напруги мережі (ДСТУ EN 50160) у реальному часі.</li>
+<li>🗓 Пріоритетну обробку графіків відключень (<code>uapowerguardkit/outage-data-ua</code> / DTEK, Yasno API, власний URL).</li>
+<li>🚨 Відстеження повітряних тривог для 25 міст і регіонів України (з ізоляцією Києва, режимом <code>off</code> та жовтим/червоним рівнями).</li>
+<li>🔇 Режим спокою (Quiet Mode), що пригнічує реактивні сповіщення про мережу (Telegram та Web Push) і глушить тривоги в Telegram під час стабільної мережі.</li>
+<li>🌫 Моніторинг якості повітря та погоди (<code>Open-Meteo</code> + <code>SaveEcoBot</code>) за будь-якими координатами й радіаційного фону Києва (<code>air-api.kyivcity.gov.ua</code>).</li>
+<li>🔔 Сповіщення через Telegram та Web Push (VAPID).</li>
+<li>📊 Автономну адмін-панель (Glassmorphism з токен-автентифікацією та пресетами міст в один клік) і PWA-дашборд.</li>
 </ul>
 <div class="admonition info">
 <p class="admonition-title">Статус проєкту</p>
-<p>Stable (v3.10.0) · FastAPI + Docker Compose + JSON Flat-DB + SQLite WAL · Python 3.12 ·
+<p>Stable (v3.10.0) · FastAPI + Docker Compose + Atomic JSON Flat-DB (fcntl.flock) · Python 3.12 ·
 Docker multi-arch (amd64 / arm64).</p>
 </div>
 <h2 id="_1">Чому саме цей проєкт?<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
@@ -667,19 +667,19 @@ Docker multi-arch (amd64 / arm64).</p>
 </tr>
 <tr>
 <td>Точність</td>
-<td>Гібридна логіка «False Always Wins» для графіків відключень.</td>
+<td>Пріоритетний вибір джерела графіків (<code>github</code> / <code>yasno</code> / <code>custom</code>), <code>pending</code>-захист від хибних 24/7-ON пресетів та консервативний fallback у звітах.</td>
 </tr>
 <tr>
 <td>Спокій</td>
-<td>Інтелектуальний Quiet Mode: глушіння сповіщень про тривоги та відключення при стабільній мережі.</td>
+<td>Інтелектуальний Quiet Mode: глушіння реактивних сповіщень про мережу (Telegram і Web Push) та тривог у Telegram при стабільній мережі.</td>
 </tr>
 <tr>
 <td>Надійність</td>
-<td>Гібридне сховище JSON Flat-DB + SQLite WAL, персистентність звітів із блокуванням <code>fcntl.flock</code>.</td>
+<td>Атомарне сховище JSON Flat-DB (<code>0600</code>, <code>os.replace</code>, <code>fcntl.flock</code>), транзакційна персистентність звітів і Startup Reconciliation (180 с).</td>
 </tr>
 <tr>
 <td>Спостережуваність</td>
-<td>Prometheus-метрики, структуровані JSON-логи, опціональний OpenTelemetry.</td>
+<td>Prometheus-метрики, структуровані JSON-логи, опціональний OpenTelemetry, <code>/api/admin/observability</code> та телеметрія напруги мережі (ДСТУ EN 50160).</td>
 </tr>
 </tbody>
 </table>

@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Autonomous power, air-raid, and AQI monitoring system for Kyiv — deployment, configuration, and operations guide.">
+        <meta name="description" content="Autonomous power, grid voltage, air-raid (25 Ukrainian cities), and AQI monitoring system for Ukraine — deployment, configuration, and operations guide.">
       
       
         <meta name="author" content="Weby Homelab">
@@ -411,6 +411,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#en-50160" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Телеметрія напруги (ДСТУ EN 50160)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#observability" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -624,6 +635,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#en-50160" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Телеметрія напруги (ДСТУ EN 50160)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#observability" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -690,7 +712,7 @@ Docker secrets у <code>/run/secrets</code>).</p>
 <tr>
 <td><code>DATA_DIR</code></td>
 <td><code>data</code></td>
-<td>Каталог збереження БД/логів/конфігурації.</td>
+<td>Каталог атомарного сховища JSON Flat-DB, логів, історії напруги та бекапів.</td>
 </tr>
 <tr>
 <td><code>SECRET_KEY</code></td>
@@ -713,24 +735,24 @@ Docker secrets у <code>/run/secrets</code>).</p>
 <td>Кастомне джерело графіків відключень.</td>
 </tr>
 <tr>
-<td><code>ALERTS_API_URL</code></td>
-<td>alerts.in.ua</td>
-<td>Основне джерело тривог.</td>
-</tr>
-<tr>
 <td><code>TYPED_ALERTS_API_URL</code></td>
-<td>etryvoga</td>
-<td>Джерело типізованих загроз (БПЛА, балістика, тактична авіація).</td>
+<td><code>https://api.alerts.in.ua/v3/alerts/active.json</code></td>
+<td>Основне джерело типізованих тривог Alerts.in.ua v3 (25 міст/регіонів, жовтий/червоний рівні).</td>
 </tr>
 <tr>
 <td><code>JAAM_ALERTS_API_URL</code></td>
-<td>jaam.net.ua</td>
-<td>Резервне джерело швидкої крос-перевірки тривог.</td>
+<td><code>https://jaam.net.ua/alerts_statuses_v1.json</code></td>
+<td>Резервне джерело крос-перевірки тривог (виділені ключі для Києва, Харкова та Запоріжжя).</td>
+</tr>
+<tr>
+<td><code>ALERTS_API_URL</code></td>
+<td><code>https://ubilling.net.ua/aerialalerts/</code></td>
+<td>Резервне legacy-джерело тривог (Ubilling; покриття міста Київ та області).</td>
 </tr>
 <tr>
 <td><code>RADIATION_FALLBACK_URL</code></td>
-<td>SaveEcoBot</td>
-<td>Резервне джерело радіаційного фону.</td>
+<td>—</td>
+<td>Опціональний JSON-endpoint із полем <code>radiation</code> для резервування київського датчика (<code>air-api.kyivcity.gov.ua</code>).</td>
 </tr>
 <tr>
 <td><code>POWER_SAFETY_IMAGE</code></td>
@@ -827,6 +849,26 @@ Docker secrets у <code>/run/secrets</code>).</p>
 <li><strong>Режим лише моніторингу світла</strong> — вимкніть Yasno та GitHub; система
    відстежуватиме реальні відключення/увімкнення, напругу, погоду, AQI та тривоги.</li>
 </ol>
+<h2 id="en-50160">Телеметрія напруги (ДСТУ EN 50160)<a class="headerlink" href="#en-50160" title="Permanent link">&para;</a></h2>
+<p>Пристрій моніторингу (інвертор, реле напруги, роутер) може передавати
+опціональні query-параметри <code>voltage</code> (миттєве значення) та <code>avg_voltage</code>
+(середнє після стабілізації) у запитах <code>GET /api/push/{key}</code> або
+<code>GET /api/ping/{key}</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>GET /api/push/&lt;SECRET_KEY&gt;?voltage=221.5&amp;avg_voltage=220.4
+</code></pre></div>
+<ul>
+<li><strong>Валідація та зберігання:</strong> приймаються значення в діапазоні <code>50–350 В</code>;
+  вибірки атомарно записуються в <code>data/voltage_history.json</code> під блокуванням
+  <code>fcntl.flock</code> і зберігаються протягом <strong>14 днів</strong>.</li>
+<li><strong>Округлення та пороги ДСТУ EN 50160 (230 В ±10%):</strong> значення округлюються
+  до цілих вольт (<code>ROUND_HALF_UP</code>):</li>
+<li><code>207–253 В</code> — <code>✅ Напруга в нормі</code>;</li>
+<li><code>170–206 В</code> або <code>254–265 В</code> — <code>⚠️ Напруга нижче/вище норми</code> (<code>⚠️ Напруга нестабільна</code> для різноспрямованих добових відхилень);</li>
+<li><code>&lt; 170 В</code> або <code>&gt; 265 В</code> — <code>✴️ Напруга критична</code>.</li>
+<li><strong>Відображення:</strong> статус автоматично додається у сповіщення про відновлення
+  світла, підписи 10-хвилинного live-моніторингу та фінальний добовий звіт
+  (сер./мін./макс.).</li>
+</ul>
 <h2 id="observability">Спостережуваність (Observability)<a class="headerlink" href="#observability" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -871,9 +913,9 @@ Docker secrets у <code>/run/secrets</code>).</p>
 </table>
 <div class="admonition example">
 <p class="admonition-title">Приклад увімкнення трасування</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>OTEL_ENABLED=true
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318/v1/traces
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>ENVIRONMENT=production
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>OTEL_ENABLED=true
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318/v1/traces
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>ENVIRONMENT=production
 </code></pre></div>
 </div>
 <p>Докладніше — у розділі <a href="../observability/">Observability</a>.</p>

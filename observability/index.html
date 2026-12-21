@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Autonomous power, air-raid, and AQI monitoring system for Kyiv — deployment, configuration, and operations guide.">
+        <meta name="description" content="Autonomous power, grid voltage, air-raid (25 Ukrainian cities), and AQI monitoring system for Ukraine — deployment, configuration, and operations guide.">
       
       
         <meta name="author" content="Weby Homelab">
@@ -416,6 +416,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#health-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Перевірки працездатності (Health Checks)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#_1" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -602,6 +613,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#health-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Перевірки працездатності (Health Checks)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#_1" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -666,9 +688,44 @@
 <li><code>power_telegram_messages_total{type}</code></li>
 <li><code>power_air_raid_alerts_total{status}</code></li>
 <li><code>power_loop_health{loop_name}</code></li>
+<li><code>power_schedule_syncs_total{status}</code></li>
+<li><code>power_push_notifications_total</code></li>
+<li><code>power_state_save_errors_total</code></li>
+<li><code>power_report_generation_errors_total{report_type}</code></li>
 <li>…та інші.</li>
 </ul>
 <p>Підключіть Prometheus / Grafana до <code>http://host:5050/metrics</code>.</p>
+<h2 id="health-checks">Перевірки працездатності (Health Checks)<a class="headerlink" href="#health-checks" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Ендпоінт / файл</th>
+<th>Призначення</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /health</code></td>
+<td>Базова liveness-перевірка (<code>{"status": "ok"}</code>).</td>
+</tr>
+<tr>
+<td><code>GET /health/live</code></td>
+<td>Liveness-проба веб-сервісу (Docker/Cloudflare).</td>
+</tr>
+<tr>
+<td><code>GET /health/ready</code></td>
+<td>Readiness-проба (перевіряє доступність запису в <code>DATA_DIR</code>; <code>503</code> при збої).</td>
+</tr>
+<tr>
+<td><code>GET /health/worker</code></td>
+<td>Стан фонових циклів воркера (<code>503</code>, якщо цикли зупинено).</td>
+</tr>
+<tr>
+<td><code>data/worker_heartbeat</code></td>
+<td>Мітка активності фонового воркера; Docker healthcheck вимагає оновлення новішого за <code>120 с</code>.</td>
+</tr>
+</tbody>
+</table>
 <h2 id="_1">Логи (структуровані)<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
 <p>За замовчуванням логи виводяться у <strong>JSON</strong> (один об'єкт на рядок) —
 ідеально для <a href="https://grafana.com/oss/loki/">Loki</a> або ELK.</p>

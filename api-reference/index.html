@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Autonomous power, air-raid, and AQI monitoring system for Kyiv — deployment, configuration, and operations guide.">
+        <meta name="description" content="Autonomous power, grid voltage, air-raid (25 Ukrainian cities), and AQI monitoring system for Ukraine — deployment, configuration, and operations guide.">
       
       
         <meta name="author" content="Weby Homelab">
@@ -681,12 +681,12 @@
 <tr>
 <td><code>GET</code></td>
 <td><code>/api/push/{key}</code></td>
-<td>Heartbeat присутності мережі від IoT-датчика (потребує <code>SECRET_KEY</code>).</td>
+<td>Heartbeat присутності мережі від IoT-датчика (потребує <code>SECRET_KEY</code> у шляху або заголовку <code>X-Secret-Key</code>). Опціональні query-параметри <code>voltage</code> та <code>avg_voltage</code> (<code>50–350 В</code>) для телеметрії напруги ДСТУ EN 50160.</td>
 </tr>
 <tr>
 <td><code>GET</code></td>
 <td><code>/api/ping/{key}</code></td>
-<td>Альтернативний endpoint перевірки доступності.</td>
+<td>Аліас <code>/api/push/{key}</code> із підтримкою тих самих параметрів <code>voltage</code>, <code>avg_voltage</code> та <code>X-Secret-Key</code>.</td>
 </tr>
 <tr>
 <td><code>GET</code></td>
@@ -721,7 +721,7 @@
 <tr>
 <td><code>GET</code></td>
 <td><code>/api/admin/data</code></td>
-<td>Дані стану для адмін-панелі (<code>X-Admin-Token</code>).</td>
+<td>Дані стану, <code>presets</code> (25 міст України та оператори Yasno) і замасковані секрети для адмін-панелі (<code>X-Admin-Token</code>).</td>
 </tr>
 <tr>
 <td><code>POST</code></td>
@@ -733,12 +733,42 @@
 <td><code>/api/admin/observability</code></td>
 <td>Метрики та останні логи в реальному часі (<code>X-Admin-Token</code>).</td>
 </tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/admin/quiet/mode</code></td>
+<td>Примусове перемикання режиму Quiet Mode (<code>X-Admin-Token</code>).</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/admin/safety_net/react</code></td>
+<td>Підтвердження або ігнорування події Safety Net (<code>X-Admin-Token</code>).</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/admin/schedules/sync</code></td>
+<td>Ручний запуск синхронізації графіків (<code>X-Admin-Token</code>).</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/admin/backups</code></td>
+<td>Список збережених резервних копій (<code>X-Admin-Token</code>).</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/admin/backups/create</code></td>
+<td>Створення резервної копії (<code>X-Admin-Token</code>).</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/admin/backups/restore</code></td>
+<td>Відновлення зі збереженої резервної копії (<code>X-Admin-Token</code>).</td>
+</tr>
 </tbody>
 </table>
 <div class="admonition info">
 <p class="admonition-title">Аутентифікація та безпека</p>
 <ul>
-<li>Публічні ендпоінти захищені rate-limiter (<code>slowapi</code>, 120 запитів/хв).</li>
+<li>Глобальний rate-limiter (<code>slowapi</code>): <code>120 запитів/хв</code>, зі суворішими лімітами (<code>5–60 запитів/хв</code>) для Web Push, Telegram webhook та адмін-ендпоінтів.</li>
 <li>IoT-ендпоінти (<code>/api/push/{key}</code>, <code>/api/down/{key}</code>) вимагають співпадіння з <code>SECRET_KEY</code>.</li>
 <li>Telegram webhook перевіряє заголовок <code>X-Telegram-Bot-Api-Secret-Token</code> проти <code>TELEGRAM_WEBHOOK_SECRET</code>.</li>
 <li>Адмін-ендпоінти вимагають автентифікацію через заголовок <code>X-Admin-Token</code> або <code>Authorization: Bearer &lt;token&gt;</code>.</li>

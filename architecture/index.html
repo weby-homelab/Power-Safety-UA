@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Autonomous power, air-raid, and AQI monitoring system for Kyiv — deployment, configuration, and operations guide.">
+        <meta name="description" content="Autonomous power, grid voltage, air-raid (25 Ukrainian cities), and AQI monitoring system for Ukraine — deployment, configuration, and operations guide.">
       
       
         <meta name="author" content="Weby Homelab">
@@ -612,49 +612,53 @@
 
 <h1 id="architecture">Architecture<a class="headerlink" href="#architecture" title="Permanent link">&para;</a></h1>
 <p>Потік даних реалізовано як горизонтальний <strong>End-to-End pipeline</strong>.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>flowchart BT
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    subgraph External["🔌 Джерела даних"]
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>        direction TB
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>        Energy["⚡ Yasno / DTEK API&lt;br&gt;Розклади відключень"]
-<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>        Alerts["🚨 Alerts.in.ua / JAAM / Ubilling&lt;br&gt;Повітряні тривоги (Yellow/Red)"]
-<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>        Meteo["🌤️ OpenMeteo + SaveEcoBot&lt;br&gt;Погода та AQI"]
-<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    end
-<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>
-<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    subgraph Core["⚙️ Power Safety Core"]
-<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>        direction TB
-<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>        Worker["🔄 Background Worker&lt;br&gt;run_background.py"]
-<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>        subgraph Processing["Обробка та логіка"]
-<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>            direction LR
-<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>            Rules["🛡️ Rules Engine&lt;br&gt;False Always Wins • Safety Net&lt;br&gt;Quiet Mode • Stale Filter"]
-<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>            Reports["📊 Reports Generator&lt;br&gt;Matplotlib charts"]
-<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>            Storage["💾 Storage&lt;br&gt;JSON Flat-DB + SQLite WAL&lt;br&gt;config • state • logs • db"]
-<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>        end
-<a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>        API["🔌 FastAPI Service&lt;br&gt;app.main:app"]
-<a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>        TgClient["🤖 Telegram Client"]
-<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>    end
-<a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a>
-<a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a>    subgraph Gateway["🔐 Cloudflare Tunnel"]
-<a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a>        CF["☁️ Cloudflare Tunnel&lt;br&gt;порт 5050"]
-<a id="__codelineno-0-24" name="__codelineno-0-24" href="#__codelineno-0-24"></a>    end
-<a id="__codelineno-0-25" name="__codelineno-0-25" href="#__codelineno-0-25"></a>
-<a id="__codelineno-0-26" name="__codelineno-0-26" href="#__codelineno-0-26"></a>    subgraph Clients["👥 Інтерфейси"]
-<a id="__codelineno-0-27" name="__codelineno-0-27" href="#__codelineno-0-27"></a>        direction TB
-<a id="__codelineno-0-28" name="__codelineno-0-28" href="#__codelineno-0-28"></a>        PWA["📱 PWA Dashboard"]
-<a id="__codelineno-0-29" name="__codelineno-0-29" href="#__codelineno-0-29"></a>        Admin["🛠️ Admin Panel"]
-<a id="__codelineno-0-30" name="__codelineno-0-30" href="#__codelineno-0-30"></a>        Telegram["📨 Telegram Channel"]
-<a id="__codelineno-0-31" name="__codelineno-0-31" href="#__codelineno-0-31"></a>    end
-<a id="__codelineno-0-32" name="__codelineno-0-32" href="#__codelineno-0-32"></a>
-<a id="__codelineno-0-33" name="__codelineno-0-33" href="#__codelineno-0-33"></a>    Energy &amp; Alerts &amp; Meteo --&gt;|Скрейпінг + Fetch| Worker
-<a id="__codelineno-0-34" name="__codelineno-0-34" href="#__codelineno-0-34"></a>    Worker --&gt;|Перевірка правил| Rules
-<a id="__codelineno-0-35" name="__codelineno-0-35" href="#__codelineno-0-35"></a>    Worker --&gt;|Збереження| Storage
-<a id="__codelineno-0-36" name="__codelineno-0-36" href="#__codelineno-0-36"></a>    Worker --&gt;|Генерація| Reports
-<a id="__codelineno-0-37" name="__codelineno-0-37" href="#__codelineno-0-37"></a>    Worker --&gt;|Сповіщення| TgClient
-<a id="__codelineno-0-38" name="__codelineno-0-38" href="#__codelineno-0-38"></a>    Worker &lt;--&gt;|REST + SSE + SQLite| API
-<a id="__codelineno-0-39" name="__codelineno-0-39" href="#__codelineno-0-39"></a>    API --&gt;|Reverse Proxy| CF
-<a id="__codelineno-0-40" name="__codelineno-0-40" href="#__codelineno-0-40"></a>    CF &lt;--&gt;|HTTPS + SSE| PWA
-<a id="__codelineno-0-41" name="__codelineno-0-41" href="#__codelineno-0-41"></a>    CF &lt;--&gt;|HTTPS + X-Admin-Token| Admin
-<a id="__codelineno-0-42" name="__codelineno-0-42" href="#__codelineno-0-42"></a>    TgClient --&gt;|Bot API| Telegram
-</code></pre></div>
+<pre class="mermaid"><code>flowchart LR
+    subgraph External["🔌 Джерела даних"]
+        direction TB
+        Energy["⚡ Yasno API / outage-data-ua (DTEK)&lt;br&gt;Графіки відключень"]
+        Alerts["🚨 Alerts.in.ua v3 / JAAM / Ubilling&lt;br&gt;Повітряні тривоги (25 міст / Вимк)"]
+        Meteo["🌤️ Open-Meteo + SaveEcoBot&lt;br&gt;Погода, AQI + Радіація (Київ)"]
+        IoT["📡 IoT / Інвертор / Роутер&lt;br&gt;Push + Напруга (50–350 В)"]
+    end
+
+    subgraph Core["⚙️ Power Safety Core"]
+        direction TB
+        Worker["🔄 Background Worker&lt;br&gt;app/run_background.py"]
+        subgraph Processing["Обробка та логіка"]
+            direction LR
+            Rules["🛡️ Rules Engine&lt;br&gt;Priority Schedules • Safety Net&lt;br&gt;Quiet Mode • Stale Filter • EN 50160"]
+            Reports["📊 Reports Generator&lt;br&gt;Matplotlib PNG + Text"]
+            Storage["💾 Atomic Storage (/app/data)&lt;br&gt;JSON Flat-DB + fcntl.flock&lt;br&gt;config • state • logs • schedules • voltage"]
+        end
+        API["🔌 FastAPI Service&lt;br&gt;uvicorn app.main:app --workers 2"]
+        TgClient["🤖 Telegram Client"]
+    end
+
+    subgraph Gateway["🔐 Cloudflare Tunnel"]
+        CF["☁️ Cloudflare Tunnel&lt;br&gt;порт 5050"]
+    end
+
+    subgraph Clients["👥 Інтерфейси"]
+        direction TB
+        PWA["📱 PWA Dashboard"]
+        Admin["🛠️ Admin Panel"]
+        Telegram["📨 Telegram Channel"]
+    end
+
+    Energy &amp; Alerts &amp; Meteo --&gt;|Скрейпінг + Fetch| Worker
+    IoT --&gt;|HTTPS GET /api/push + voltage| API
+    Worker --&gt;|Перевірка правил| Rules
+    Rules --&gt;|Рішення| Worker
+    Worker &lt;--&gt;|Читання / Запис + flock| Storage
+    API &lt;--&gt;|Читання / Запис + flock| Storage
+    Worker --&gt;|Генерація| Reports
+    Worker --&gt;|Сповіщення| TgClient
+    Reports --&gt;|Графіки| TgClient
+    API --&gt;|Reverse Proxy| CF
+    CF &lt;--&gt;|HTTPS + SSE /api/status/stream| PWA
+    CF &lt;--&gt;|HTTPS + X-Admin-Token| Admin
+    TgClient --&gt;|Bot API| Telegram
+    API -.-&gt;|"Web Push API (VAPID)"| PWA</code></pre>
 <h2 id="_1">Компоненти<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -668,27 +672,42 @@
 <tr>
 <td>API</td>
 <td><code>app/main.py</code></td>
-<td>FastAPI, ендпоінти, middleware, SSE.</td>
+<td>FastAPI, ендпоінти, middleware, SSE (<code>/api/status/stream</code>).</td>
 </tr>
 <tr>
 <td>Worker</td>
 <td><code>app/run_background.py</code></td>
-<td>Фоновий цикл опитування джерел.</td>
+<td>Фоновий цикл опитування джерел та <code>worker_heartbeat</code>.</td>
 </tr>
 <tr>
 <td>Rules Engine</td>
 <td><code>app/light_service.py</code></td>
-<td>Логіка графіків, Quiet Mode, Safety Net, тривоги.</td>
+<td>Логіка графіків, Quiet Mode, Safety Net, тривоги, Startup Reconciliation.</td>
+</tr>
+<tr>
+<td>Locations</td>
+<td><code>app/locations.py</code></td>
+<td>Пресети 25 міст і регіонів України (<code>alerts.in.ua</code> v3 / JAAM / Ubilling) та режим <code>off</code>.</td>
+</tr>
+<tr>
+<td>Voltage</td>
+<td><code>app/voltage_service.py</code></td>
+<td>Валідація, <code>voltage_history.json</code> (14 днів), округлення й статуси ДСТУ EN 50160.</td>
 </tr>
 <tr>
 <td>Storage</td>
 <td><code>app/storage.py</code></td>
-<td>Гібридне сховище: JSON Flat-DB + SQLite WAL.</td>
+<td>Атомарний JSON Flat-DB (<code>0600</code>, <code>os.replace</code>) із міжпроцесним блокуванням <code>fcntl.flock</code>.</td>
 </tr>
 <tr>
 <td>Parser</td>
 <td><code>app/parser_service.py</code></td>
-<td>Парсинг графіків DTEK/Yasno.</td>
+<td>Парсинг <code>outage-data-ua</code> (DTEK), Yasno API (Circuit Breaker), Custom URL, <code>schedule_history.json</code>.</td>
+</tr>
+<tr>
+<td>Reports</td>
+<td><code>app/reports/</code></td>
+<td>Генерація добових, тижневих (PNG) і текстових звітів та <code>report_delivery_state.json</code>.</td>
 </tr>
 <tr>
 <td>Telegram</td>
@@ -703,12 +722,12 @@
 <tr>
 <td>Observability</td>
 <td><code>app/observability.py</code></td>
-<td>Структуровані логи + OpenTelemetry.</td>
+<td>Структуровані логи (<code>structlog</code>) + OpenTelemetry (<code>OTLP/HTTP</code>).</td>
 </tr>
 <tr>
 <td>Metrics</td>
 <td><code>app/metrics.py</code></td>
-<td>Prometheus-метрики.</td>
+<td>Prometheus-метрики (<code>/metrics</code>).</td>
 </tr>
 </tbody>
 </table>
