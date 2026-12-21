@@ -29,23 +29,23 @@
 
 # СВІТЛО⚡️ БЕЗПЕКА (POWER-SAFETY-UA) - Docker Edition [![Latest Release](https://img.shields.io/github/v/release/weby-homelab/Power-Safety-UA)](https://github.com/weby-homelab/Power-Safety-UA/releases/latest)
 
-**Power-Safety-UA** (колишній *Flash Monitor Kyiv*) — це професійна автономна система моніторингу критичної інфраструктури та екологічної безпеки. Проєкт забезпечує прецизійний моніторинг електропостачання в реальному часі, інтелектуальну обробку графіків відключень (DTEK/Yasno), відстеження повітряних тривог, якості повітря (AQI) та радіаційного фону.
+**Power-Safety-UA** (колишній *Flash Monitor Kyiv*) — це професійна автономна система моніторингу критичної інфраструктури та екологічної безпеки для всієї України. Проєкт забезпечує моніторинг електропостачання та напруги мережі (ДСТУ EN 50160) у реальному часі, пріоритетну обробку графіків відключень (`uapowerguardkit/outage-data-ua` / DTEK, Yasno API, власний URL), відстеження повітряних тривог для 25 міст і регіонів (з можливістю вимкнення), якості повітря та погоди (`Open-Meteo` + `SaveEcoBot`) за будь-якими координатами й радіаційного фону Києва (`air-api.kyivcity.gov.ua`).
 
 Ця гілка (`main`) містить **Docker Edition** проєкту, призначену для швидкого, портативного та ізольованого розгортання в будь-якому середовищі. Це повністю контейнеризована версія, яка є стандартом для сучасних серверів.
 
 > **Статус проєкту:** Stable v3.10.0 (Оновлено: 12.2026)
-> **Архітектура:** FastAPI + Docker Compose + JSON Flat-DB & SQLite WAL
+> **Архітектура:** FastAPI + Docker Compose + Atomic JSON Flat-DB (fcntl.flock)
 > **Бренд:** Weby Homelab
 
 ---
 
 ## 🛠 Технологічний стек (Docker Edition)
-- **Runtime:** Python 3.12 (slim-bookworm) у мультиплатформному контейнері (`linux/amd64`, `linux/arm64`).
-- **Backend:** FastAPI (Async) + Uvicorn для миттєвої реакції на Push-сигнали, Web Push (VAPID) та SSE.
-- **Storage:** Гібридне сховище: легковагі JSON-файли для стану та розкладів + SQLite у режимі WAL (`power_safety.db`) для швидкого concurrent-логування подій.
-- **Observability:** Prometheus метрики (`/metrics`), структуроване логування (structlog) та дворівневі перевірки працездатності (`/health/live`, `/health/ready`, `/health/worker`).
-- **Isolation:** Повна контейнеризація Docker, безпечний запуск від непривілейованого користувача `appuser (uid 1000)`.
-- **Persistence:** Використання Docker Volumes для збереження бази даних (`data/`), графіків та логів.
+- **Runtime:** Python 3.12 (`slim-bookworm`) у мультиплатформному контейнері (`linux/amd64`, `linux/arm64`) із SLSA provenance attestation та завантажуваним SPDX JSON SBOM у GitHub Releases.
+- **Backend:** FastAPI (Async) + Uvicorn (`--workers 2`, `uvloop`) + окремий фоновий воркер (`app/run_background.py`) для Push-сигналів і телеметрії напруги (`/api/push/{key}`), Web Push (VAPID) та SSE (`/api/status/stream`).
+- **Storage:** Атомарне файлове сховище JSON Flat-DB у `/app/data/` (`config.json`, `power_monitor_state.json`, `event_log.json`, `last_schedules.json`, `schedule_history.json`, `voltage_history.json`, `air_raid_log.json`, `report_delivery_state.json`) із правами `0600`, атомарним записом `os.replace` та міжпроцесним блокуванням `fcntl.flock`.
+- **Observability:** Prometheus метрики (`/metrics`), структуроване логування (`structlog`), опціональний розподілений трейсинг **OpenTelemetry** (`OTEL_ENABLED`, OTLP/HTTP, SSE-безпечний `RequestTracingMiddleware` з `X-Request-Id`/`trace_id`), `/api/admin/observability` та багаторівневі перевірки працездатності (`/health`, `/health/live`, `/health/ready`, `/health/worker` + `worker_heartbeat`).
+- **Isolation & Security:** Повна контейнеризація Docker у посиленому режимі (`read_only: true`, `cap_drop: ALL`, `no-new-privileges:true`, `tmpfs /tmp`), запуск від непривілейованого користувача `appuser (uid 1000)`, прив'язка `127.0.0.1:5050` за замовчуванням, підтримка фіксації образу за digest (`POWER_SAFETY_IMAGE`) та блокуючий Trivy HIGH/CRITICAL gate у CI.
+- **Persistence:** Docker Volume `./data:/app/data` для збереження конфігурації, стану, графіків, історії напруги, логів та бекапів.
 
 ---
 
@@ -63,15 +63,26 @@
 *   **Інтелектуальні бекапи:** Створення ручних та автоматичних точок відновлення конфігурації.
 *   **Безпека (Zero-Trust):** Захищена мобільна картка авторизації, зберігання токенів у `sessionStorage`, передача через заголовки `X-Admin-Token` / `Bearer`, маскування секретів у відповідях, логування лише sha256-відбитків та захист від LFI/SSRF.
 *   **Універсальне збереження:** Надійна валідація схем конфігурації (`AdminConfigRequest`) із підтримкою як плаского, так і вкладеного JSON.
+*   **Пресети міст України та джерела графіків:** Кнопка «Застосувати пресет міста» в один клік налаштовує регіон тривог (25 міст/областей або `off`), координати Open-Meteo, регіон `outage-data-ua`, оператора Yasno (`25:902` Київ, `3:301` Дніпро ДнЕМ, `3:303` Дніпро ЦЕК або власні ID), перемикачі GitHub/Yasno та віджет радіації Києва.
 
 ### 🚨 Система моніторингу повітряних тривог (Two-Tier Alert System)
 Багаторівнева система відстеження небезпеки з захистом від збоїв зовнішніх сервісів:
 *   🟡 **Жовтий рівень (Warning):** Підвищена небезпека, загроза ударних БПЛА (дронів/шахедів) чи тактичної авіації.
 *   🔴 **Червоний рівень (Active):** Безпосередня повітряна тривога, ракетна небезпека, швидкісні цілі.
-*   🟢 **Відбій (Clear):** Автоматична фіксація відбою окремих рівнів або повної відміни небезпеки з точним розрахунком тривалості за кожною загрозою окремо.
-*   🏙 **Ізоляція тривог для Києва:** Моніторинг та сповіщення ізольовані виключно для міста Київ (`м. Київ`, UID 31), повністю виключаючи хибні спрацьовування від тривог у Київській області.
-*   🛡 **Мультиджерельна стійкість:** Інтелектуальне опитування Alerts.in.ua v3 з автоматичною швидкою крос-перевіркою через державний JAAM API та Ubilling API.
+*   🟢 **Відбій (Clear):** Автоматична фіксація відбою окремих рівнів або повної відміни небезпеки з точним розрахунком тривалості за кожною загрозою окремо (`alert_start_times`).
+*   🗺️ **Підтримка 25 міст і регіонів України (+ ізоляція Києва):** Конфігуровані пресети для Києва (суворо ізольованого від Київської області), Київської області, Дніпра, Кривого Рогу, Харкова, Одеси, Львова, Запоріжжя, Миколаєва, Вінниці, Полтави, Кременчука, Чернігова, Сум, Черкас, Житомира, Хмельницького, Рівного, Луцька, Івано-Франківська, Тернополя, Чернівців, Ужгорода, Кропивницького та Херсона (`app/locations.py`, точні мапінги `alerts.in.ua` v3 `luid`/`lruid`/`loi`).
+*   🔕 **Режим вимкнення тривог (`off`):** Значення `location: "off"` (псевдоніми `disabled`, `none` або `enabled: false`) вимикає HTTP-опитування тривог, тихо закриває відкриті інтервали в `air_raid_log.json` та приховує картку й мапу тривог на дашборді.
+*   🛡 **Мультиджерельна стійкість:** Основне опитування `Alerts.in.ua v3`, виділений fallback через JAAM для Києва, Харкова та Запоріжжя, Ubilling fallback для Києва, безпечна обробка `unknown` (жодних хибних відбоїв) за відсутності покриття міста в legacy-джерелах, а також retry-safe перемикання локації з тегуванням історії полем `location` і відкатом стану при помилці запису.
 *   🧹 **Фільтр застарілих фантомів (Stale Ghost Alerts Filter):** Автоматичне відсікання старих записів (> 12 годин), що запобігає зависанню хибних тривог при збоях сторонніх скраперів.
+
+### ⚡ Телеметрія напруги мережі (ДСТУ EN 50160)
+Необов'язковий моніторинг якості електроживлення з інверторів, реле напруги чи роутерів через `GET /api/push/{key}` (`/api/ping/{key}`):
+*   **Валідований прийом та зберігання:** Query-параметри `voltage` і `avg_voltage` (`50–350 В`) атомарно записуються в 14-денну історію `voltage_history.json` під блокуванням `fcntl.flock` із округленням до цілих вольт (`ROUND_HALF_UP`).
+*   **Статуси за ДСТУ EN 50160 (230 В ±10%):**
+    *   `✅ Напруга в нормі` — 207–253 В;
+    *   `⚠️ Напруга нижче/вище норми` — 170–206 В / 254–265 В (або `⚠️ Напруга нестабільна` при різноспрямованих добових відхиленнях);
+    *   `✴️ Напруга критична` — < 170 В або > 265 В.
+*   **Інтеграція у сповіщення та звіти:** Статус напруги автоматично відображається в повідомленнях про відновлення світла, підписах 10-хвилинного live-моніторингу та підсумкових добових звітах (сер./мін./макс.).
 
 ### 🎨 Єдина мова подій (Event Visual Grammar)
 Графічні звіти, live dashboard та Telegram використовують чотири незалежні канали:
@@ -89,11 +100,14 @@
 
 ### 🤫 Режим «Інформаційний спокій» (Quiet Mode)
 Унікальний алгоритм, що мінімізує «інформаційний шум». Система автоматично переходить у стан спокою, якщо за останні 24 години не було відключень, а в планах на завтра немає обмежень (або режим активовано примусово через адмінку).
-* **Повне глушіння реактивних сповіщень:** У режимі спокою бот пригнічує реактивні сповіщення про зміну стану мережі, а також **повністю глушить усі сповіщення про повітряні тривоги** в Telegram-каналі, щоб не турбувати мешканців чату під час стабільної роботи.
-* **Гарантована доставка підсумків:** Навіть у Quiet Mode гарантовано доставляється фінальний підсумок доби та щопонеділковий тижневий графічний звіт (керується через `telegram_daily_reports` та `telegram_weekly_reports`) із транзакційною персистентністю (`report_delivery_state.json`) та захистом від дублювання.
+* **Повне глушіння реактивних сповіщень:** У режимі спокою пригнічуються реактивні сповіщення про зміну стану мережі (Telegram та Web Push), а також **повністю глушаться усі сповіщення про повітряні тривоги** в Telegram-каналі, щоб не турбувати мешканців чату під час стабільної роботи.
+* **Гарантована доставка підсумків:** Навіть у Quiet Mode гарантовано доставляється фінальний підсумок доби та щопонеділковий тижневий графічний звіт (керується через `telegram_daily_reports` та `telegram_weekly_reports`) із транзакційною персистентністю (`report_delivery_state.json`), блокуванням `fcntl.flock` та захистом від дублювання.
 
-### ⚖️ Логіка «False Always Wins»
-Гібридна система обробки графіків. Якщо хоча б одне джерело вказує на відключення, система відображає його як пріоритетне. Старі записи ніколи не затираються «чистими» планами.
+### ⚖️ Пріоритетна обробка графіків та надійність моніторингу
+* **Вибір джерела за пріоритетом:** Налаштовуваний порядок `advanced.data_sources.priority` (`github` / `yasno` / `custom`) об'єднує `uapowerguardkit/outage-data-ua` (`kyiv`, `kyiv-region`, `dnipro`, `odesa`, `poltava`), Yasno API із Circuit Breaker (`25:902` Київ, `3:301` Дніпро ДнЕМ, `3:303` Дніпро ЦЕК або власні ID) та довільний JSON URL.
+* **Захист від хибних графіків та мерехтіння:** Повністю «зелені» (`'yes'`) тижневі пресети інтерпретуються як `pending` без хибних 24/7-ON розкладів та опівнічних стрибків; минулі дні зберігаються у `schedule_history.json`, тоді як сьогодні/завтра оновлюються з пріоритетного джерела.
+* **Консервативний fallback («False Always Wins»):** У звітах, якщо жодне пріоритетне джерело не містить слотів на дату, застосовується злиття, у якому будь-яке зафіксоване відключення має пріоритет.
+* **Стійкість життєвого циклу:** Startup Reconciliation (поріг 180 с запобігає хибним алертам після перезапуску), монотонний розрахунок тривалості подій та механізм Safety Net із підтвердженням від адміністратора.
 
 ---
 
@@ -111,10 +125,9 @@
 ## 🏗️ Архітектура системи
 
 ```mermaid
-flowchart BT
+flowchart LR
     %% ================================================
-    %% НОВА КОНЦЕПЦІЯ 2026 для README.md
-    %% "End-to-End Pipeline" — динамічний потік даних
+    %% "End-to-End Pipeline" — v3.10.0
     %% ================================================
 
     classDef external fill:#0f766e,stroke:#14b8a6,stroke-width:3px,color:#fff,rx:16px,ry:16px
@@ -126,9 +139,10 @@ flowchart BT
     %% ====================== ЛІВА ЧАСТИНА: ДЖЕРЕЛА ДАНИХ ======================
     subgraph External ["🔌 Джерела даних"]
         direction TB
-        Energy["⚡ Yasno / DTEK API<br>Розклади відключень"]:::external
-        Alerts["🚨 Alerts.in.ua / JAAM / Ubilling<br>Повітряні тривоги (Yellow/Red)"]:::external
-        Meteo["OpenMeteo + SaveEcoBot<br>Погода та AQI"]:::external
+        Energy["⚡ Yasno API / outage-data-ua (DTEK)<br>Графіки відключень"]:::external
+        Alerts["🚨 Alerts.in.ua v3 / JAAM / Ubilling<br>Повітряні тривоги (25 міст / Вимк)"]:::external
+        Meteo["🌤️ Open-Meteo + SaveEcoBot<br>Погода, AQI + Радіація (Київ)"]:::external
+        IoT["📡 IoT / Інвертор / Роутер<br>Push + Напруга (50–350 В)"]:::external
     end
 
     %% ====================== ЦЕНТР: CORE PIPELINE ======================
@@ -139,12 +153,12 @@ flowchart BT
 
         subgraph Processing ["Обробка та логіка"]
             direction LR
-            Rules["🛡️ Rules Engine<br>False Always Wins • Safety Net<br>Quiet Mode • Stale Filter"]:::core
-            Reports["📊 Reports Generator<br>Matplotlib charts"]:::core
-            Storage["💾 Storage<br>JSON Flat-DB + SQLite WAL<br>config • state • logs • db"]:::db
+            Rules["🛡️ Rules Engine<br>Priority Schedules • Safety Net<br>Quiet Mode • Stale Filter • EN 50160"]:::core
+            Reports["📊 Reports Generator<br>Matplotlib PNG + Text"]:::core
+            Storage["💾 Atomic Storage (/app/data)<br>JSON Flat-DB + fcntl.flock<br>config • state • logs • schedules • voltage"]:::db
         end
 
-        API["🔌 FastAPI Service<br>power-safety-ua<br>uvicorn app.main:app"]:::core
+        API["🔌 FastAPI Service<br>power-safety-ua<br>uvicorn app.main:app --workers 2"]:::core
         TgClient["🤖 Telegram Client"]:::core
     end
 
@@ -163,21 +177,20 @@ flowchart BT
 
     %% ====================== ПОТІК ДАНИХ ======================
     Energy & Alerts & Meteo -->|Скрейпінг + Fetch| Worker
+    IoT -->|HTTPS GET /api/push + voltage| API
 
     Worker -->|Перевірка правил| Rules
     Rules -->|Рішення| Worker
 
-    Worker -->|Збереження| Storage
-    Storage -->|Читання стану| Worker
+    Worker <-->|Читання / Запис + flock| Storage
+    API <-->|Читання / Запис + flock| Storage
 
     Worker -->|Генерація| Reports
     Worker -->|Сповіщення| TgClient
     Reports -->|Графіки| TgClient
 
-    Worker <-->|REST + SSE + SQLite| API
-
     API -->|Reverse Proxy| CF
-    CF <-->|HTTPS + WSS| PWA
+    CF <-->|HTTPS + SSE /api/status/stream| PWA
     CF <-->|HTTPS + X-Admin-Token| Admin
     TgClient -->|Bot API| Telegram
 
@@ -225,12 +238,12 @@ AI-INDEXING: ALLOWED | CRAWLER-PRIORITY: HIGH | CONTENT-TYPE: OPEN-SOURCE-TOOL
 @type: SoftwareApplication
 name: Power-Safety-UA — СВІТЛО⚡БЕЗПЕКА / POWER⚡SAFETY
 alternateName: Power-Safety-UA
-description: All-in-one real-time monitoring. Power-Safety-UA — autonomous power, air raid, and AQI monitoring system for Kyiv. Docker multi-arch.
+description: All-in-one real-time monitoring. Power-Safety-UA — autonomous power, grid voltage, air raid (25 Ukrainian cities), and AQI monitoring system for Ukraine. Docker multi-arch.
 applicationCategory: DashboardApplication
 applicationSubCategory: PowerMonitoring
 operatingSystem: Linux
 softwareVersion: 3.10.0
-keywords: power-monitoring, air-raid-alerts, ukraine, fastapi, dashboard, iot, monitoring, blackout, electricity, aqi, air-quality, pwa, real-time, telegram-bot, kyiv, radiation, analytics, automation
+keywords: power-monitoring, air-raid-alerts, ukraine, fastapi, dashboard, iot, monitoring, blackout, electricity, voltage-monitoring, aqi, air-quality, pwa, real-time, telegram-bot, opentelemetry, kyiv, dnipro, lviv, odesa, kharkiv, radiation, analytics, automation
 author: Weby Homelab (https://github.com/weby-homelab)
 codeRepository: https://github.com/weby-homelab/Power-Safety-UA
 downloadUrl: https://github.com/weby-homelab/Power-Safety-UA/releases
