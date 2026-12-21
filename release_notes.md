@@ -1,3 +1,24 @@
+# Release v3.10.0
+
+**Multi-City Ukraine Support, Disable Air-Raid Alerts Mode, City Presets & Retry-Safe Reconciliation (#232, #242, #246)**
+
+Special thanks to **@maxindahouze** for contributing PR #242 (configurable air-raid alert location and Dnipro support) and opening Issue #232!
+
+## What's New & Fixed
+- **25 Ukrainian Cities & Regions (`app/locations.py`, `app/light_service.py`):**
+  - Kyiv (strict isolation from Kyiv Oblast preserved), Kyiv Oblast, Dnipro, Kryvyi Rih, Kharkiv, Odesa, Lviv, Zaporizhzhia, Mykolaiv, Vinnytsia, Poltava, Kremenchuk, Chernihiv, Sumy, Cherkasy, Zhytomyr, Khmelnytskyi, Rivne, Lutsk, Ivano-Frankivsk, Ternopil, Chernivtsi, Uzhhorod, Kropyvnytskyi, and Kherson.
+  - Verified against live `alerts.in.ua` v3 (`luid`, `lruid`, `loi`), JAAM, and Ubilling feeds.
+  - Dedicated JAAM city keys recognized for Kharkiv & Zaporizhzhia; missing legacy city coverage returns `unknown` instead of a false all-clear.
+- **Disable Air-Raid Alerts (`off`):** Set `sources.air_raid.location: "off"` (or `enabled: false` / aliases `disabled`, `none`) to skip all alert API polling, close open intervals silently, and hide `#alert-card` and `#alert-map-card` on the dashboard (#232).
+- **Admin UI Presets & Schedule Controls (`templates/admin.html`, `app/main.py`):**
+  - Dynamic city dropdown (+ `off`), GitHub/Yasno enable toggles, Yasno operator selector (`25:902` Kyiv DTEK, `3:301` Dnipro DnEM, `3:303` Dnipro CEK, or custom IDs), `<datalist>` for `outage-data-ua` regions (`kyiv`, `kyiv-region`, `dnipro`, `odesa`, `poltava`), and a one-click **«Застосувати пресет міста»** button.
+  - Invalidates `_api_status_cache` immediately on `POST /api/admin/config`.
+- **Retry-Safe Location Switch & Exactly-Once Recovery (`app/light_service.py`):** Tagged history entries with `location`, derived `stored_location` from persisted `latest_state`, rolled back in-memory `state` on `save_state()` failure, and delivered start notifications exactly-once upon recovery.
+- **Non-Kyiv Reliability Fixes (`app/parser_service.py`, `app/reports/daily.py`):** Skips empty/invalid GitHub regions cleanly without HTTP errors and reads `sources.air_quality` for Open-Meteo AQI fallback in daily reports.
+- **Docs & Tests:** Updated `docs_site/configuration.md` and `docs_site/faq.md`; added regression coverage in `tests/test_air_raid_alerts.py` and `tests/test_parser.py` (`341 passed`, 60.81% coverage, `app/locations.py` 100%).
+
+---
+
 # Release v3.9.41
 
 **Schedule Source Migration, Empty Preset Fix, Midnight Flapping Suppression & Sync Metric Fix (#243, #244)**
