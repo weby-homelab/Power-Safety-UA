@@ -389,6 +389,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Місто повітряних тривог
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Графіки відключень для інших міст
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#observability" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -580,6 +602,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Місто повітряних тривог
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Графіки відключень для інших міст
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#observability" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -705,6 +749,84 @@ Docker secrets у <code>/run/secrets</code>).</p>
 </tr>
 </tbody>
 </table>
+<h2 id="_2">Місто повітряних тривог<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
+<p>Місто для відстеження тривог задається в <code>config.json</code> (або в адмін-панелі,
+блок «Гео та AQI» → «Місто тривог»):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="p">{</span><span class="nt">"sources"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"air_raid"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"location"</span><span class="p">:</span><span class="w"> </span><span class="s2">"dnipro"</span><span class="p">}}}</span>
+</code></pre></div>
+<p>Щоб повністю вимкнути блок тривог і мапу на дашборді (та припинити опитування API
+тривог), задайте <code>"location": "off"</code> або <code>"enabled": false</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="p">{</span><span class="nt">"sources"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"air_raid"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"location"</span><span class="p">:</span><span class="w"> </span><span class="s2">"off"</span><span class="p">,</span><span class="w"> </span><span class="nt">"enabled"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">}}}</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Значення</th>
+<th>Місто / режим</th>
+<th>Покриття джерел</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kyiv</code> (за замовчуванням)</td>
+<td>м. Київ</td>
+<td>Alerts.in.ua <code>luid 31</code>, JAAM та Ubilling «м. Київ» / «Київ».</td>
+</tr>
+<tr>
+<td><code>kyiv_region</code></td>
+<td>Київська область</td>
+<td>Alerts.in.ua <code>luid 14</code> / <code>loi 8</code> і райони області, JAAM та Ubilling «Київська область».</td>
+</tr>
+<tr>
+<td><code>dnipro</code></td>
+<td>м. Дніпро</td>
+<td>Alerts.in.ua: «м. Дніпро», Дніпровський район (<code>luid 44</code>), Дніпровська громада в ньому та загальнообласна тривога (<code>t="o"</code>, <code>luid 9</code>). JAAM/Ubilling мають лише область → при збої Alerts.in.ua стан буде <code>unknown</code>.</td>
+</tr>
+<tr>
+<td><code>kryvyi_rih</code></td>
+<td>м. Кривий Ріг</td>
+<td>Alerts.in.ua: Криворізький район (<code>luid 46</code>), Криворізька громада. Legacy fallback → <code>unknown</code>.</td>
+</tr>
+<tr>
+<td><code>kharkiv</code></td>
+<td>м. Харків</td>
+<td>Alerts.in.ua: <code>luid 6293</code> / <code>1293</code> та Харківська громада; JAAM: «м. Харків та Харківська територіальна громада»; Ubilling → <code>unknown</code>.</td>
+</tr>
+<tr>
+<td><code>zaporizhzhia</code></td>
+<td>м. Запоріжжя</td>
+<td>Alerts.in.ua: <code>luid 5564</code> / <code>564</code> та Запорізька громада; JAAM: «м. Запоріжжя та Запорізька територіальна громада»; Ubilling → <code>unknown</code>.</td>
+</tr>
+<tr>
+<td><code>odesa</code>, <code>lviv</code>, <code>mykolaiv</code>, <code>vinnytsia</code>, <code>poltava</code>, <code>kremenchuk</code>, <code>chernihiv</code>, <code>sumy</code>, <code>cherkasy</code>, <code>zhytomyr</code>, <code>khmelnytskyi</code>, <code>rivne</code>, <code>lutsk</code>, <code>ivano_frankivsk</code>, <code>ternopil</code>, <code>chernivtsi</code>, <code>uzhhorod</code>, <code>kropyvnytskyi</code>, <code>kherson</code></td>
+<td>Обласні центри та Кременчук</td>
+<td>Alerts.in.ua v3 (відповідне місто, його район, громада та загальнообласні тривоги <code>t="o"</code>). JAAM/Ubilling не мають окремого ключа міста → при збої Alerts.in.ua повертається <code>unknown</code>, а не хибний відбій.</td>
+</tr>
+<tr>
+<td><code>off</code></td>
+<td>Вимкнено</td>
+<td>Без HTTP-запитів до API тривог; картка тривог і мапа приховуються на дашборді, відкриті інтервали в <code>air_raid_log.json</code> закриваються без сповіщень у Telegram.</td>
+</tr>
+</tbody>
+</table>
+<p>В адмін-панелі доступна кнопка <strong>«Застосувати пресет міста»</strong>, яка підставляє
+координати (для погоди та Open-Meteo AQI), рекомендований регіон графіків і
+вимкнення київського віджета радіації для інших міст (зміни застосовуються
+лише після натискання «Зберегти»).</p>
+<h2 id="_3">Графіки відключень для інших міст<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<ol>
+<li><strong>Yasno API</strong> (блок «Джерела та Дані» → «Оператор Yasno»):</li>
+<li>Київ — ДТЕК Київські електромережі: <code>region_id=25</code>, <code>dso_id=902</code></li>
+<li>Дніпро — ДТЕК Дніпровські електромережі (ДнЕМ): <code>region_id=3</code>, <code>dso_id=301</code></li>
+<li>Дніпро — ЦЕК: <code>region_id=3</code>, <code>dso_id=303</code></li>
+<li><strong>GitHub (<code>outage-data-ua</code>)</strong> (блок «Моніторинг» → «Регіон (GitHub)»):
+   доступні регіони <code>kyiv</code>, <code>kyiv-region</code>, <code>dnipro</code>, <code>odesa</code>, <code>poltava</code>.
+   Для інших міст залиште поле порожнім або вимкніть GitHub-джерело.</li>
+<li><strong>Custom JSON URL</strong> — власний endpoint із графіком відключень у форматі
+   <code>{group: {date: {slots, status}}}</code>.</li>
+<li><strong>Режим лише моніторингу світла</strong> — вимкніть Yasno та GitHub; система
+   відстежуватиме реальні відключення/увімкнення, напругу, погоду, AQI та тривоги.</li>
+</ol>
 <h2 id="observability">Спостережуваність (Observability)<a class="headerlink" href="#observability" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -749,9 +871,9 @@ Docker secrets у <code>/run/secrets</code>).</p>
 </table>
 <div class="admonition example">
 <p class="admonition-title">Приклад увімкнення трасування</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>OTEL_ENABLED=true
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318/v1/traces
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>ENVIRONMENT=production
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>OTEL_ENABLED=true
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318/v1/traces
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>ENVIRONMENT=production
 </code></pre></div>
 </div>
 <p>Докладніше — у розділі <a href="../observability/">Observability</a>.</p>
