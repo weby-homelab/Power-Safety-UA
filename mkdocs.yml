@@ -1,5 +1,5 @@
 site_name: Power-Safety-UA Documentation
-site_description: Autonomous power, air-raid, and AQI monitoring system for Kyiv — deployment, configuration, and operations guide.
+site_description: Autonomous power, grid voltage, air-raid (25 Ukrainian cities), and AQI monitoring system for Ukraine — deployment, configuration, and operations guide.
 site_url: https://weby-homelab.github.io/Power-Safety-UA/
 site_author: Weby Homelab
 
@@ -42,7 +42,11 @@ markdown_extensions:
   - admonition
   - pymdownx.highlight:
       anchor_linenums: true
-  - pymdownx.superfences
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
   - pymdownx.details
   - pymdownx.tabbed:
       alternate_style: true
