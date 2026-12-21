@@ -23,7 +23,7 @@ sse-starlette==3.7.1
 pywebpush==2.3.0
 cryptography==50.0.2
 slowapi==0.1.10
-setuptools>=84.0.0
+setuptools>=84.2.1
 msgpack>=1.2.2
 
 # --- Observability: OpenTelemetry distributed tracing (optional, opt-in) ---
