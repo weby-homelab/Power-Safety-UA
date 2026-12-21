@@ -48,6 +48,8 @@ class SourcesConfig(BaseModel):
         "region_id": "25",
     }
     github: Dict[str, Any] = {"enabled": True, "name": "ДТЕК"}
+    # Air-raid alert location preset: "kyiv" or "dnipro".
+    air_raid: Dict[str, Any] = {"location": "kyiv"}
 
 
 class AdvancedSettings(BaseModel):
@@ -107,6 +109,8 @@ class AppState(BaseModel):
     last_schedule_hash: Optional[str] = None
     alert_start_time: Optional[float] = None
     alert_start_times: Dict[str, float] = Field(default_factory=dict)
+    # Alert location preset the stored alert state belongs to (None = legacy Kyiv).
+    alert_location: Optional[str] = None
 
 
 class ScheduleDay(BaseModel):
