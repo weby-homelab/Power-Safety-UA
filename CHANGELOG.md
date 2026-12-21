@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.10.0] - 2026-12-21
+
+### Features & Multi-City Ukraine Support
+- **Configurable Air-Raid Alert Locations (25 Ukrainian Cities & Regions):** Built on `@maxindahouze`'s PR #242 (Dnipro preset & configurable city selector) by consolidating location definitions into `app/locations.py` with verified `alerts.in.ua` v3 (`luid`, `lruid`, `loi`), JAAM, and Ubilling mappings for Kyiv (preserving strict isolation from Kyiv Oblast), Kyiv Oblast, Dnipro, Kryvyi Rih, Kharkiv, Odesa, Lviv, Zaporizhzhia, Mykolaiv, Vinnytsia, Poltava, Kremenchuk, Chernihiv, Sumy, Cherkasy, Zhytomyr, Khmelnytskyi, Rivne, Lutsk, Ivano-Frankivsk, Ternopil, Chernivtsi, Uzhhorod, Kropyvnytskyi, and Kherson (#232, #242, #246).
+- **Disable Air-Raid Alerts Mode (`off`):** Added `location: "off"` (aliases `disabled`, `none`, or `enabled: false`) to skip alert API polling, silently close open alert intervals in `air_raid_log.json`, and hide `#alert-card` and `#alert-map-card` on the dashboard (#232, #246).
+- **Admin City Presets & Schedule Source Controls:** Added dynamic city/operator presets in `GET /api/admin/data`, GitHub/Yasno enable toggles, Yasno operator selector (`25:902` Kyiv, `3:301` Dnipro DnEM, `3:303` Dnipro CEK, or custom IDs), `<datalist>` for `outage-data-ua` regions, and a one-click «Застосувати пресет міста» button in `templates/admin.html` (#246).
+
+### Bug Fixes & Reliability
+- **Retry-Safe Location Switching & Exactly-Once Recovery:** Tagged `air_raid_log.json` entries with `location`, derived `stored_location` from persisted `latest_state`, rolled back in-memory `state` on `save_state()` failure, and re-emitted unsent start notifications exactly-once upon recovery without closing or duplicating the new city's alert (#242, #246).
+- **Legacy Coverage Safety & AQI Fallback Fix:** Honored JAAM dedicated city keys for Kharkiv and Zaporizhzhia while returning `unknown` (never a false all-clear) when legacy feeds lack city coverage; skipped empty/invalid GitHub regions cleanly in `app/parser_service.py`; fixed Open-Meteo AQI fallback in `app/reports/daily.py` to read `sources.air_quality`; and cleared `_api_status_cache` on admin config save (#242, #246).
+
 ## [3.9.41] - 2026-12-19
 
 ### Bug Fixes & Schedule Reliability
