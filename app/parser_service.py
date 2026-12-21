@@ -1,6 +1,7 @@
 import structlog
 import os
 import json
+import re
 import httpx
 import asyncio
 import time
@@ -74,8 +75,11 @@ yasno_cb = CircuitBreaker()
 async def fetch_github(client: httpx.AsyncClient, cfg: dict) -> Optional[dict]:
     if not cfg.get("sources", {}).get("github", {}).get("enabled", False):
         return None
+    region = str(cfg.get("settings", {}).get("region", "") or "").strip().lower()
+    if not region or not re.fullmatch(r"[a-z0-9-]+", region):
+        return None
     try:
-        url = GITHUB_URL.format(region=cfg["settings"].get("region", "kyiv"))
+        url = GITHUB_URL.format(region=region)
         r = await client.get(url, timeout=20)
         r.raise_for_status()
         return r.json()

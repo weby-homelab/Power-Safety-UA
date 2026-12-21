@@ -8,6 +8,8 @@ from app.parser_service import (
     GITHUB_URL,
     _is_private_host,
     extract_github,
+    extract_yasno,
+    fetch_github,
     has_schedule_changed,
     update_local_schedules,
 )
@@ -255,3 +257,39 @@ class TestScheduleParserFixes:
 
         mock_metric.labels.assert_called_once_with(status="success")
         mock_metric.labels.return_value.inc.assert_called_once()
+
+    def test_fetch_github_skips_empty_or_invalid_region(self):
+        client = MagicMock()
+        client.get = AsyncMock()
+        for region in ("", "   ", "../etc/passwd", "kyiv/bad"):
+            cfg = {
+                "sources": {"github": {"enabled": True}},
+                "settings": {"region": region},
+            }
+            result = asyncio.run(fetch_github(client, cfg))
+            assert result is None
+        client.get.assert_not_called()
+
+    def test_extract_yasno_parses_dnipro_group_format(self):
+        today_iso = (
+            datetime.now(KYIV_TZ)
+            .replace(hour=0, minute=0, second=0, microsecond=0)
+            .isoformat()
+        )
+        today_str = datetime.now(KYIV_TZ).strftime("%Y-%m-%d")
+        payload = {
+            "1.1": {
+                "today": {
+                    "date": today_iso,
+                    "status": "ScheduleApplies",
+                    "slots": [
+                        {"start": 0, "end": 60, "type": "Definite"},
+                        {"start": 60, "end": 1440, "type": "NotPlanned"},
+                    ],
+                }
+            }
+        }
+        cfg = {"settings": {"groups": ["1.1"]}}
+        parsed = extract_yasno(payload, cfg)
+        assert parsed["1.1"][today_str]["status"] == "normal"
+        assert parsed["1.1"][today_str]["slots"][:3] == [False, False, True]
