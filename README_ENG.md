@@ -29,23 +29,23 @@
 
 # POWER⚡️ SAFETY (POWER-SAFETY-UA) - Docker Edition [![Latest Release](https://img.shields.io/github/v/release/weby-homelab/Power-Safety-UA)](https://github.com/weby-homelab/Power-Safety-UA/releases/latest)
 
-**Power-Safety-UA** (formerly *Flash Monitor Kyiv*) is a professional autonomous monitoring system for critical infrastructure and environmental safety. The project provides precision real-time electricity monitoring, intelligent outage schedule processing (DTEK/Yasno), air raid alert tracking, air quality (AQI), and radiation background levels.
+**Power-Safety-UA** (formerly *Flash Monitor Kyiv*) is a professional autonomous monitoring system for critical infrastructure and environmental safety across Ukraine. The project provides real-time electricity and grid voltage monitoring (DSTU EN 50160), priority-aware outage schedule processing (`uapowerguardkit/outage-data-ua` / DTEK, Yasno API, custom URL), air raid alert tracking across 25 cities and regions (with an optional disable mode), air quality and weather (`Open-Meteo` + `SaveEcoBot`) for any coordinates, and Kyiv radiation monitoring (`air-api.kyivcity.gov.ua`).
 
 This branch (`main`) contains the **Docker Edition** of the project, designed for fast, portable, and isolated deployment in any environment. It is a fully containerized version, which is the industry standard for modern server deployments.
 
 > **Project Status:** Stable v3.10.0 (Updated: 12.2026)
-> **Architecture:** FastAPI + Docker Compose + JSON Flat-DB & SQLite WAL
+> **Architecture:** FastAPI + Docker Compose + Atomic JSON Flat-DB (fcntl.flock)
 > **Brand:** Weby Homelab
 
 ---
 
 ## 🛠 Technology Stack (Docker Edition)
-- **Runtime:** Python 3.12 (slim-bookworm) inside a multi-platform container (`linux/amd64`, `linux/arm64`).
-- **Backend:** FastAPI (Async) + Uvicorn for near-instant reaction to Push signals, Web Push (VAPID), and SSE.
-- **Storage:** Hybrid storage: lightweight JSON files for state and schedules + SQLite in WAL mode (`power_safety.db`) for high-concurrency event logging.
-- **Observability:** Prometheus metrics (`/metrics`), structured logging (structlog), and multi-tier health checks (`/health/live`, `/health/ready`, `/health/worker`).
-- **Isolation:** Complete Docker containerization running as non-privileged `appuser (uid 1000)`.
-- **Persistence:** Docker Volumes ensure database (`data/`), schedules, and logs preservation.
+- **Runtime:** Python 3.12 (`slim-bookworm`) inside a multi-platform container (`linux/amd64`, `linux/arm64`) with SLSA provenance attestation and downloadable SPDX JSON SBOM on GitHub Releases.
+- **Backend:** FastAPI (Async) + Uvicorn (`--workers 2`, `uvloop`) + dedicated background worker (`app/run_background.py`) for Push signals and voltage telemetry (`/api/push/{key}`), Web Push (VAPID), and SSE (`/api/status/stream`).
+- **Storage:** Atomic JSON Flat-DB file storage under `/app/data/` (`config.json`, `power_monitor_state.json`, `event_log.json`, `last_schedules.json`, `schedule_history.json`, `voltage_history.json`, `air_raid_log.json`, `report_delivery_state.json`) with `0600` permissions, atomic `os.replace` writes, and cross-process `fcntl.flock` locking.
+- **Observability:** Prometheus metrics (`/metrics`), structured logging (`structlog`), optional **OpenTelemetry** distributed tracing (`OTEL_ENABLED`, OTLP/HTTP, SSE-safe `RequestTracingMiddleware` with `X-Request-Id`/`trace_id`), `/api/admin/observability`, and multi-tier health checks (`/health`, `/health/live`, `/health/ready`, `/health/worker` + `worker_heartbeat`).
+- **Isolation & Security:** Hardened Docker containerization (`read_only: true`, `cap_drop: ALL`, `no-new-privileges:true`, `tmpfs /tmp`), running as non-privileged `appuser (uid 1000)`, bound to `127.0.0.1:5050` by default, digest-pinning support (`POWER_SAFETY_IMAGE`), and a blocking Trivy HIGH/CRITICAL gate in CI.
+- **Persistence:** Docker Volume `./data:/app/data` preserves configuration, state, schedules, voltage history, logs, and backups.
 
 ---
 
@@ -63,15 +63,26 @@ A fully autonomous **Glassmorphism** web interface to manage all system aspects 
 *   **Smart Backups:** Create manual and automatic restoration points.
 *   **Security (Zero-Trust):** Dedicated mobile-first login card, tokens strictly in `sessionStorage`, transport via `X-Admin-Token` / `Bearer` headers, masked secrets in responses, sha256-fingerprint console logging, and strict LFI/SSRF prevention.
 *   **Universal Persistence:** Robust configuration schema validation (`AdminConfigRequest`) accepting both flat and nested JSON payloads.
+*   **Ukrainian City Presets & Schedule Controls:** One-click «Apply city preset» button configures the alert location (25 cities/regions or `off`), Open-Meteo coordinates, `outage-data-ua` region, Yasno operator (`25:902` Kyiv, `3:301` Dnipro DnEM, `3:303` Dnipro CEK, or custom IDs), GitHub/Yasno toggles, and the Kyiv radiation widget.
 
 ### 🚨 Air Raid Alert Monitoring (Two-Tier Alert System)
 Multi-level threat tracking system with resilience against third-party service downtime:
 *   🟡 **Yellow Alert (Warning):** Elevated danger, strike UAV (drone/shahed) or tactical aviation threat.
 *   🔴 **Red Alert (Active):** Immediate air raid alarm, missile threat, high-speed targets.
-*   🟢 **All Clear (Clear):** Automated clearance of individual danger tiers or total threat resolution with accurate duration tracking per threat type.
-*   🏙 **Kyiv City Alerts Isolation:** Air raid monitoring and notifications are strictly isolated to Kyiv city (`м. Київ`, UID 31), preventing false alarms triggered by alerts in Kyiv Oblast.
-*   🛡 **Multi-Source Resilience:** Smart polling of Alerts.in.ua v3 with automatic rapid fallback cross-verification via state JAAM API and Ubilling API.
+*   🟢 **All Clear (Clear):** Automated clearance of individual danger tiers or total threat resolution with accurate duration tracking per threat type (`alert_start_times`).
+*   🗺️ **25 Ukrainian Cities & Regions (+ Kyiv Isolation):** Configurable presets for Kyiv (strictly separated from Kyiv Oblast), Kyiv Oblast, Dnipro, Kryvyi Rih, Kharkiv, Odesa, Lviv, Zaporizhzhia, Mykolaiv, Vinnytsia, Poltava, Kremenchuk, Chernihiv, Sumy, Cherkasy, Zhytomyr, Khmelnytskyi, Rivne, Lutsk, Ivano-Frankivsk, Ternopil, Chernivtsi, Uzhhorod, Kropyvnytskyi, and Kherson (`app/locations.py`, verified `alerts.in.ua` v3 `luid`/`lruid`/`loi` mappings).
+*   🔕 **Disable Alerts Mode (`off`):** Setting `location: "off"` (aliases `disabled`, `none`, or `enabled: false`) skips alert HTTP polling, silently closes open intervals in `air_raid_log.json`, and hides the alert card and map on the dashboard.
+*   🛡 **Multi-Source Resilience:** Primary `Alerts.in.ua v3` polling, dedicated JAAM fallback for Kyiv, Kharkiv, and Zaporizhzhia, Ubilling fallback for Kyiv city, safe `unknown` handling (never a false all-clear) when legacy feeds lack city coverage, and retry-safe location switching with `location`-tagged history and rollback on write failure.
 *   🧹 **Stale Ghost Alerts Filter:** Automatic elimination of outdated records (> 12 hours) preventing stuck false alarms caused by upstream scraper issues.
+
+### ⚡ Grid Voltage Telemetry (DSTU EN 50160)
+Optional power-quality monitoring from inverters, voltage relays, or routers via `GET /api/push/{key}` (`/api/ping/{key}`):
+*   **Validated Ingestion & Storage:** Optional `voltage` and `avg_voltage` query parameters (`50–350 V`) are atomically stored in a 14-day `voltage_history.json` log under `fcntl.flock` and rounded to whole volts (`ROUND_HALF_UP`).
+*   **DSTU EN 50160 Status Labels (230 V ±10%):**
+    *   `✅ Напруга в нормі` (Normal) — 207–253 V;
+    *   `⚠️ Напруга нижче/вище норми` (Low/High) — 170–206 V / 254–265 V (or `⚠️ Напруга нестабільна` for mixed daily excursions);
+    *   `✴️ Напруга критична` (Critical) — < 170 V or > 265 V.
+*   **Integrated Notifications & Reports:** Displayed automatically in power restoration messages, 10-minute live monitoring captions, and final daily summaries (avg/min/max).
 
 ### 🎨 Event Visual Grammar
 Graphical reports, live dashboard, and Telegram notifications use four independent channels:
@@ -89,11 +100,14 @@ Graphical reports, live dashboard, and Telegram notifications use four independe
 
 ### 🤫 «Quiet Mode» (Information Calm)
 A unique algorithm that minimizes "information noise." The system automatically enters a calm state if no outages occurred in the last 24 hours and no restrictions are planned for the upcoming day (or forced via the admin panel).
-* **Complete Reactive Notification Suppression:** In Quiet Mode, reactive state notifications are silenced and **all air raid alerts are completely suppressed** in the Telegram channel to preserve chat peace during stable periods.
-* **Guaranteed Report Delivery:** Scheduled final daily summaries and Monday weekly graphic reports are reliably delivered even in Quiet Mode (controlled by `telegram_daily_reports` and `telegram_weekly_reports`) with transactional persistence (`report_delivery_state.json`) and deduplication.
+* **Complete Reactive Notification Suppression:** In Quiet Mode, reactive state notifications (Telegram and Web Push) are silenced and **all air raid alerts are completely suppressed** in the Telegram channel to preserve chat peace during stable periods.
+* **Guaranteed Report Delivery:** Scheduled final daily summaries and Monday weekly graphic reports are reliably delivered even in Quiet Mode (controlled by `telegram_daily_reports` and `telegram_weekly_reports`) with transactional persistence (`report_delivery_state.json`), `fcntl.flock` locking, and deduplication.
 
-### ⚖️ «False Always Wins» Logic
-A hybrid schedule processing system. If at least one source indicates an outage, the system prioritizes it. Historical records are never overwritten by "clean" plans.
+### ⚖️ Priority Schedule Handling & Monitoring Reliability
+* **Priority-Aware Source Selection:** Configurable `advanced.data_sources.priority` (`github` / `yasno` / `custom`) across `uapowerguardkit/outage-data-ua` (`kyiv`, `kyiv-region`, `dnipro`, `odesa`, `poltava`), Yasno API with a Circuit Breaker (`25:902` Kyiv, `3:301` Dnipro DnEM, `3:303` Dnipro CEK, or custom IDs), and a custom JSON URL.
+* **Anti-Flap & History Protection:** All-`'yes'` weekly presets are treated as `pending` to avoid false 24/7-ON schedules and midnight rollover flapping; past days are preserved in `schedule_history.json` while today and future dates refresh from the priority source.
+* **Conservative Fallback («False Always Wins»):** In reports, when no priority source provides slots for a date, fallback merging prioritizes any recorded outage.
+* **Lifecycle Resilience:** Startup Reconciliation (180 s stale-restart threshold prevents false alerts on reboot), monotonic duration formatting, and Safety Net admin confirmation.
 
 ---
 
@@ -112,12 +126,9 @@ A hybrid schedule processing system. If at least one source indicates an outage,
 ## 🏗️ System Architecture
 
 ```mermaid
-flowchart BT
+flowchart LR
     %% ================================================
-    %% NEW CONCEPT 2026 for README_ENG.md
-    %% "End-to-End Pipeline" — dynamic data flow
-    %% Horizontal pipeline with clear direction
-    %% Clean, modern, easy to read in GitHub (dark/light themes)
+    %% "End-to-End Pipeline" — v3.10.0
     %% ================================================
 
     classDef external fill:#0f766e,stroke:#14b8a6,stroke-width:3px,color:#fff,rx:16px,ry:16px
@@ -129,9 +140,10 @@ flowchart BT
     %% ====================== LEFT SIDE: DATA SOURCES ======================
     subgraph External ["🔌 Data Sources"]
         direction TB
-        Energy["⚡ Yasno / DTEK API<br>Outage Schedules"]:::external
-        Alerts["🚨 Alerts.in.ua / JAAM / Ubilling<br>Air Raid Alerts (Yellow/Red)"]:::external
-        Meteo["OpenMeteo + SaveEcoBot<br>Weather & AQI"]:::external
+        Energy["⚡ Yasno API / outage-data-ua (DTEK)<br>Outage Schedules"]:::external
+        Alerts["🚨 Alerts.in.ua v3 / JAAM / Ubilling<br>Air Raid Alerts (25 cities / Off)"]:::external
+        Meteo["🌤️ Open-Meteo + SaveEcoBot<br>Weather, AQI + Radiation (Kyiv)"]:::external
+        IoT["📡 IoT / Inverter / Router<br>Push + Voltage (50–350 V)"]:::external
     end
 
     %% ====================== CENTER: CORE PIPELINE ======================
@@ -142,12 +154,12 @@ flowchart BT
 
         subgraph Processing ["Processing & Logic"]
             direction LR
-            Rules["🛡️ Rules Engine<br>False Always Wins • Safety Net<br>Quiet Mode • Stale Filter"]:::core
-            Reports["📊 Reports Generator<br>Matplotlib charts"]:::core
-            Storage["💾 Storage<br>JSON Flat-DB + SQLite WAL<br>config • state • logs • db"]:::db
+            Rules["🛡️ Rules Engine<br>Priority Schedules • Safety Net<br>Quiet Mode • Stale Filter • EN 50160"]:::core
+            Reports["📊 Reports Generator<br>Matplotlib PNG + Text"]:::core
+            Storage["💾 Atomic Storage (/app/data)<br>JSON Flat-DB + fcntl.flock<br>config • state • logs • schedules • voltage"]:::db
         end
 
-        API["🔌 FastAPI Service<br>power-safety-ua<br>uvicorn app.main:app"]:::core
+        API["🔌 FastAPI Service<br>power-safety-ua<br>uvicorn app.main:app --workers 2"]:::core
         TgClient["🤖 Telegram Client"]:::core
     end
 
@@ -166,21 +178,20 @@ flowchart BT
 
     %% ====================== DATA FLOW (Main Trunk) ======================
     Energy & Alerts & Meteo -->|Scraping + Fetch| Worker
+    IoT -->|HTTPS GET /api/push + voltage| API
 
     Worker -->|Rules Check| Rules
     Rules -->|Decision| Worker
 
-    Worker -->|Storage| Storage
-    Storage -->|Read State| Worker
+    Worker <-->|Read / Write + flock| Storage
+    API <-->|Read / Write + flock| Storage
 
     Worker -->|Generation| Reports
     Worker -->|Notifications| TgClient
     Reports -->|Charts| TgClient
 
-    Worker <-->|REST + SSE + SQLite| API
-
     API -->|Reverse Proxy| CF
-    CF <-->|HTTPS + WSS| PWA
+    CF <-->|HTTPS + SSE /api/status/stream| PWA
     CF <-->|HTTPS + X-Admin-Token| Admin
     TgClient -->|Bot API| Telegram
 
@@ -228,12 +239,12 @@ AI-INDEXING: ALLOWED | CRAWLER-PRIORITY: HIGH | CONTENT-TYPE: OPEN-SOURCE-TOOL
 @type: SoftwareApplication
 name: Power-Safety-UA — POWER⚡SAFETY / СВІТЛО⚡БЕЗПЕКА
 alternateName: Power-Safety-UA
-description: All-in-one real-time monitoring. Power-Safety-UA — autonomous power, air raid, and AQI monitoring system for Kyiv. Docker multi-arch.
+description: All-in-one real-time monitoring. Power-Safety-UA — autonomous power, grid voltage, air raid (25 Ukrainian cities), and AQI monitoring system for Ukraine. Docker multi-arch.
 applicationCategory: DashboardApplication
 applicationSubCategory: PowerMonitoring
 operatingSystem: Linux
 softwareVersion: 3.10.0
-keywords: power-monitoring, air-raid-alerts, ukraine, fastapi, dashboard, iot, monitoring, blackout, electricity, aqi, air-quality, pwa, real-time, telegram-bot, kyiv, radiation, analytics, automation
+keywords: power-monitoring, air-raid-alerts, ukraine, fastapi, dashboard, iot, monitoring, blackout, electricity, voltage-monitoring, aqi, air-quality, pwa, real-time, telegram-bot, opentelemetry, kyiv, dnipro, lviv, odesa, kharkiv, radiation, analytics, automation
 author: Weby Homelab (https://github.com/weby-homelab)
 codeRepository: https://github.com/weby-homelab/Power-Safety-UA
 downloadUrl: https://github.com/weby-homelab/Power-Safety-UA/releases
