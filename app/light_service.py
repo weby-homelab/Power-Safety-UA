@@ -2766,10 +2766,6 @@ async def schedule_loop():
             logger.info(f"Triggering scheduled report at {now_str}...")
             trigger_daily_report_update(is_final=False)
 
-        from app.schedule_reminders import check_schedule_reminders
-
-        await check_schedule_reminders()
-
         if now.minute % 10 == 0:
             await sync_schedules()
             trigger_daily_report_update()

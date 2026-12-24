@@ -131,7 +131,8 @@ def format_schedule_reminder(transition, minutes_left):
     end_dt = transition.get("end")
     start_t = start_dt.strftime("%H:%M")
     if end_dt is not None:
-        dur = format_block_duration((end_dt - start_dt).total_seconds())
+        # Timestamps, not wall clock: stays correct across a DST switch.
+        dur = format_block_duration(end_dt.timestamp() - start_dt.timestamp())
         interval = f"{icon} {start_t} — {end_dt.strftime('%H:%M')} ({dur})"
     else:
         interval = f"{icon} з {start_t}"
@@ -164,6 +165,57 @@ def _reminder_chat_id():
 # Give up deleting a reminder this long after its scheduled time
 # (message already gone, bot lost rights, Telegram outage, ...).
 REMINDER_DELETE_GRACE_SEC = 3600
+# How often the worker checks for reminders to send or delete.
+REMINDER_LOOP_INTERVAL_SEC = 30.0
+SENT_KEYS_TTL_SEC = 86400
+
+# Changes that could not be written to the state file yet. They are re-applied
+# on every commit, so a failed save never causes a duplicate reminder or a
+# reminder that is never deleted (the monitor loop reloads state from disk).
+_unsaved = {"sent": {}, "added": [], "removed": set()}
+
+
+def _has_unsaved():
+    return bool(_unsaved["sent"] or _unsaved["added"] or _unsaved["removed"])
+
+
+def _apply_unsaved(now_ts):
+    sent = ls.state.get("schedule_reminders_sent")
+    sent = dict(sent) if isinstance(sent, dict) else {}
+    sent.update(_unsaved["sent"])
+    ls.state["schedule_reminders_sent"] = {
+        k: v for k, v in sent.items() if v >= now_ts - SENT_KEYS_TTL_SEC
+    }
+
+    msgs = ls.state.get("schedule_reminder_messages")
+    msgs = list(msgs) if isinstance(msgs, list) else []
+    known = {m.get("message_id") for m in msgs}
+    msgs += [m for m in _unsaved["added"] if m["message_id"] not in known]
+    ls.state["schedule_reminder_messages"] = [
+        m for m in msgs if m.get("message_id") not in _unsaved["removed"]
+    ]
+
+
+async def _commit(now_ts, sent=None, added=(), removed=()):
+    """Merges reminder changes into freshly loaded state and saves it."""
+    _unsaved["sent"].update(sent or {})
+    _unsaved["added"].extend(added)
+    _unsaved["removed"].update(removed)
+    if not _has_unsaved():
+        return True
+    async with ls.state_mgr:
+        await ls.load_state()
+        _apply_unsaved(now_ts)
+        ok = await ls.save_state()
+        if not ok:
+            ok = await ls.save_state()
+    if ok:
+        _unsaved["sent"].clear()
+        _unsaved["added"].clear()
+        _unsaved["removed"].clear()
+    else:
+        logger.error("schedule_reminder_state_save_failed")
+    return bool(ok)
 
 
 async def cleanup_schedule_reminders(now_ts):
@@ -172,37 +224,44 @@ async def cleanup_schedule_reminders(now_ts):
     if not isinstance(pending, list) or not pending:
         return 0
     token = ls.get_telegram_token()
-    keep, deleted = [], 0
+    removed = []
     for item in pending:
         try:
             at = float(item.get("at", 0))
             target = "up" if item.get("is_up") else "down"
             if now_ts < at and ls.state.get("status") != target:
-                keep.append(item)
                 continue
             ok = False
             if token and item.get("chat_id") and item.get("message_id"):
                 client = TelegramClient(token, item["chat_id"])
                 ok = await asyncio.to_thread(client.delete_message, item["message_id"])
-            if ok:
-                deleted += 1
-            elif now_ts < at + REMINDER_DELETE_GRACE_SEC:
-                keep.append(item)
+            if ok or now_ts >= at + REMINDER_DELETE_GRACE_SEC:
+                removed.append(item.get("message_id"))
         except Exception as e:
             logger.error(f"Schedule reminder cleanup error: {e}")
-    if len(keep) != len(pending):
-        ls.state["schedule_reminder_messages"] = keep
-        await ls.save_state()
-    return deleted
+    if removed:
+        await _commit(now_ts, removed=removed)
+    return len(removed)
 
 
 async def check_schedule_reminders(now_ts=None):
-    """Telegram reminder N minutes before each scheduled outage and power return."""
-    now_ts = time.time() if now_ts is None else now_ts
+    """Telegram reminder N minutes before each scheduled outage and power return.
+
+    ``now_ts`` pins the clock (tests); by default the live time is re-read
+    before each step, because Telegram calls can take a while.
+    """
+    live = now_ts is None
+
+    def clock():
+        return time.time() if live else now_ts
+
+    if _has_unsaved():
+        await _commit(clock())
+
     enabled, lead, autodelete = get_schedule_reminder_settings()
 
     # Runs even when reminders are switched off, so nothing is left behind.
-    await cleanup_schedule_reminders(now_ts)
+    await cleanup_schedule_reminders(clock())
 
     if not enabled:
         return []
@@ -210,53 +269,59 @@ async def check_schedule_reminders(now_ts=None):
         return []
 
     try:
-        transitions = get_upcoming_schedule_transitions(now_ts, lead * 60)
+        transitions = get_upcoming_schedule_transitions(clock(), lead * 60)
     except Exception as e:
         logger.error(f"Schedule reminder error: {e}")
         return []
 
     sent = ls.state.get("schedule_reminders_sent")
-    if not isinstance(sent, dict):
-        sent = {}
-    sent = {k: v for k, v in sent.items() if v >= now_ts - 86400}
-
+    sent = sent if isinstance(sent, dict) else {}
     token, chat_id = ls.get_telegram_token(), _reminder_chat_id()
-    pending = list(ls.state.get("schedule_reminder_messages") or [])
 
     messages = []
     for tr in transitions:
         key = f"{tr['start'].strftime('%Y-%m-%dT%H:%M')}|{'up' if tr['is_up'] else 'down'}"
         if key in sent:
             continue
-        # Light is already in the target ls.state: the reminder would be noise.
+        # Light is already in the target state: the reminder would be noise.
         if ls.state.get("status") == ("up" if tr["is_up"] else "down"):
             continue
         if not token or not chat_id:
             logger.info("Telegram configuration missing (TOKEN or CHAT_ID)")
             break
-        minutes_left = max(1, math.ceil((tr["at"] - now_ts) / 60))
+        now = clock()
+        if tr["at"] <= now:
+            continue  # the event started while earlier Telegram calls ran
+        minutes_left = max(1, math.ceil((tr["at"] - now) / 60))
         msg = format_schedule_reminder(tr, minutes_left)
         client = TelegramClient(token, chat_id)
         message_id = await asyncio.to_thread(client.send_message, msg, silent=False)
-        sent[key] = tr["at"]
-        messages.append(msg)
-        if message_id:
-            telegram_messages_total.labels(type="channel").inc()
-            if autodelete:
-                pending.append(
-                    {
-                        "chat_id": str(chat_id),
-                        "message_id": message_id,
-                        "at": tr["at"],
-                        "is_up": tr["is_up"],
-                    }
-                )
-        else:
+        if not message_id:
+            # Not recorded: retried on the next check while still upcoming.
             telegram_errors_total.inc()
+            logger.warning("schedule_reminder_send_failed", key=key)
+            continue
+        telegram_messages_total.labels(type="channel").inc()
+        added = []
+        if autodelete:
+            added.append(
+                {
+                    "chat_id": str(chat_id),
+                    "message_id": message_id,
+                    "at": tr["at"],
+                    "is_up": tr["is_up"],
+                }
+            )
+        await _commit(clock(), sent={key: tr["at"]}, added=added)
+        messages.append(msg)
         logger.info("schedule_reminder_sent", key=key, minutes_left=minutes_left)
-
-    if messages or sent != ls.state.get("schedule_reminders_sent"):
-        ls.state["schedule_reminders_sent"] = sent
-        ls.state["schedule_reminder_messages"] = pending
-        await ls.save_state()
     return messages
+
+
+async def schedule_reminders_loop():
+    """Own worker loop, so slow Telegram calls never delay schedule_loop."""
+    await ls.run_loop_with_backoff(
+        "schedule_reminders",
+        check_schedule_reminders,
+        interval=REMINDER_LOOP_INTERVAL_SEC,
+    )

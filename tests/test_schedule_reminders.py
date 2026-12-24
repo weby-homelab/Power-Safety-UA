@@ -1,4 +1,6 @@
 import asyncio
+
+import pytest
 import datetime
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -8,6 +10,17 @@ import app.light_service as ls
 import app.schedule_reminders as sr
 
 KYIV_TZ = ZoneInfo("Europe/Kyiv")
+
+
+@pytest.fixture(autouse=True)
+def _clean_unsaved():
+    for v in sr._unsaved.values():
+        v.clear()
+    yield
+    for v in sr._unsaved.values():
+        v.clear()
+
+
 DAY = "2026-12-20"
 NEXT_DAY = "2026-12-21"
 
@@ -64,7 +77,8 @@ def _run(now_ts, schedule_file, cfg, status="unknown", sent=None, pending=None):
         patch("app.light_service.get_telegram_token", return_value="T"),
         patch("app.schedule_reminders._reminder_chat_id", return_value="-100"),
         patch.dict(ls.state, fake_state, clear=False),
-        patch("app.light_service.save_state", new=AsyncMock()),
+        patch("app.light_service.save_state", new=AsyncMock(return_value=True)),
+        patch("app.light_service.load_state", new=AsyncMock()),
         patch("app.schedule_reminders.TelegramClient", client_cls),
     ):
         msgs = asyncio.run(sr.check_schedule_reminders(now_ts))
@@ -183,7 +197,8 @@ def test_failed_delete_retried_then_dropped(tmp_path):
         with (
             patch.dict(ls.state, state, clear=False),
             patch("app.light_service.get_telegram_token", return_value="T"),
-            patch("app.light_service.save_state", new=AsyncMock()),
+            patch("app.light_service.save_state", new=AsyncMock(return_value=True)),
+            patch("app.light_service.load_state", new=AsyncMock()),
         ):
             asyncio.run(sr.cleanup_schedule_reminders(_ts(14, 5)))
             assert len(ls.state["schedule_reminder_messages"]) == 1
@@ -198,3 +213,100 @@ def test_autodelete_off_keeps_nothing_pending(tmp_path):
     msgs, _, after = _run(_ts(13, 45), f, cfg)
     assert len(msgs) == 1
     assert after["pending"] == []
+
+
+def test_failed_send_is_not_recorded(tmp_path):
+    f = _write_schedule(tmp_path, _slots([(14, 21)]))
+    fake = MagicMock()
+    fake.return_value.send_message.return_value = None
+    state = {"status": "unknown", "quiet_mode": "auto"}
+    with (
+        patch("app.light_service.SCHEDULE_FILE", f),
+        patch("app.light_service.get_config", return_value=_cfg()),
+        patch("app.light_service.get_telegram_token", return_value="T"),
+        patch("app.schedule_reminders._reminder_chat_id", return_value="-100"),
+        patch.dict(
+            ls.state,
+            {**state, "schedule_reminders_sent": {}, "schedule_reminder_messages": []},
+        ),
+        patch("app.light_service.save_state", new=AsyncMock(return_value=True)),
+        patch("app.light_service.load_state", new=AsyncMock()),
+        patch("app.schedule_reminders.TelegramClient", fake),
+    ):
+        msgs = asyncio.run(sr.check_schedule_reminders(_ts(13, 45)))
+        assert msgs == []
+        assert ls.state["schedule_reminders_sent"] == {}
+        # Next check retries it.
+        fake.return_value.send_message.return_value = 42
+        msgs = asyncio.run(sr.check_schedule_reminders(_ts(13, 46)))
+        assert len(msgs) == 1
+        assert "2026-12-20T14:00|down" in ls.state["schedule_reminders_sent"]
+
+
+def test_failed_save_is_kept_and_retried(tmp_path):
+    f = _write_schedule(tmp_path, _slots([(14, 21)]))
+    save = AsyncMock(return_value=False)
+    client_cls = MagicMock()
+    client_cls.return_value.send_message.return_value = 42
+
+    async def reload_from_disk():
+        # Simulates load_state() bringing back the last saved snapshot.
+        ls.state["schedule_reminders_sent"] = {}
+        ls.state["schedule_reminder_messages"] = []
+
+    with (
+        patch("app.light_service.SCHEDULE_FILE", f),
+        patch("app.light_service.get_config", return_value=_cfg()),
+        patch("app.light_service.get_telegram_token", return_value="T"),
+        patch("app.schedule_reminders._reminder_chat_id", return_value="-100"),
+        patch.dict(ls.state, {"status": "unknown", "quiet_mode": "auto"}),
+        patch("app.light_service.save_state", new=save),
+        patch(
+            "app.light_service.load_state", new=AsyncMock(side_effect=reload_from_disk)
+        ),
+        patch("app.schedule_reminders.TelegramClient", client_cls),
+    ):
+        assert len(asyncio.run(sr.check_schedule_reminders(_ts(13, 45)))) == 1
+        assert sr._has_unsaved()
+        save.return_value = True
+        # The reloaded (stale) state must not lead to a second reminder.
+        assert asyncio.run(sr.check_schedule_reminders(_ts(13, 46))) == []
+        assert client_cls.return_value.send_message.call_count == 1
+        assert not sr._has_unsaved()
+        assert ls.state["schedule_reminder_messages"][0]["message_id"] == 42
+
+
+def test_duration_across_dst_switch():
+    start = datetime.datetime(2026, 10, 25, 2, 0, tzinfo=KYIV_TZ)
+    end = datetime.datetime(2026, 10, 25, 4, 0, tzinfo=KYIV_TZ)
+    tr = {"is_up": False, "start": start, "end": end}
+    with patch("app.light_service.get_config", return_value=_cfg()):
+        msg = sr.format_schedule_reminder(tr, 15)
+    assert msg.endswith("02:00 — 04:00 (3 год)")
+
+
+def test_event_already_started_is_skipped_with_live_clock(tmp_path):
+    f = _write_schedule(tmp_path, _slots([(14, 21)]))
+    times = iter([_ts(13, 50), _ts(13, 50), _ts(14, 0)])
+    client_cls = MagicMock()
+    with (
+        patch("app.light_service.SCHEDULE_FILE", f),
+        patch("app.light_service.get_config", return_value=_cfg()),
+        patch("app.light_service.get_telegram_token", return_value="T"),
+        patch("app.schedule_reminders._reminder_chat_id", return_value="-100"),
+        patch.dict(
+            ls.state,
+            {
+                "status": "unknown",
+                "quiet_mode": "auto",
+                "schedule_reminders_sent": {},
+                "schedule_reminder_messages": [],
+            },
+        ),
+        patch("app.light_service.save_state", new=AsyncMock(return_value=True)),
+        patch("app.light_service.load_state", new=AsyncMock()),
+        patch("app.schedule_reminders.TelegramClient", client_cls),
+        patch("app.schedule_reminders.time.time", side_effect=lambda: next(times)),
+    ):
+        assert asyncio.run(sr.check_schedule_reminders()) == []
+    client_cls.return_value.send_message.assert_not_called()
