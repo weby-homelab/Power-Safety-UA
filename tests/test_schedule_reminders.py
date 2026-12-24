@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
 
 import app.light_service as ls
+import app.schedule_reminders as sr
 
 KYIV_TZ = ZoneInfo("Europe/Kyiv")
 DAY = "2026-12-20"
@@ -61,12 +62,12 @@ def _run(now_ts, schedule_file, cfg, status="unknown", sent=None, pending=None):
         patch("app.light_service.SCHEDULE_FILE", schedule_file),
         patch("app.light_service.get_config", return_value=cfg),
         patch("app.light_service.get_telegram_token", return_value="T"),
-        patch("app.light_service._reminder_chat_id", return_value="-100"),
+        patch("app.schedule_reminders._reminder_chat_id", return_value="-100"),
         patch.dict(ls.state, fake_state, clear=False),
         patch("app.light_service.save_state", new=AsyncMock()),
-        patch("app.light_service.TelegramClient", client_cls),
+        patch("app.schedule_reminders.TelegramClient", client_cls),
     ):
-        msgs = asyncio.run(ls.check_schedule_reminders(now_ts))
+        msgs = asyncio.run(sr.check_schedule_reminders(now_ts))
         after = {
             "sent": dict(ls.state["schedule_reminders_sent"]),
             "pending": list(ls.state["schedule_reminder_messages"]),
@@ -177,16 +178,16 @@ def test_failed_delete_retried_then_dropped(tmp_path):
     pending = _pending(_ts(14, 0))
     fake = MagicMock()
     fake.return_value.delete_message.return_value = False
-    with patch("app.light_service.TelegramClient", fake):
+    with patch("app.schedule_reminders.TelegramClient", fake):
         state = {"schedule_reminder_messages": list(pending), "status": "unknown"}
         with (
             patch.dict(ls.state, state, clear=False),
             patch("app.light_service.get_telegram_token", return_value="T"),
             patch("app.light_service.save_state", new=AsyncMock()),
         ):
-            asyncio.run(ls.cleanup_schedule_reminders(_ts(14, 5)))
+            asyncio.run(sr.cleanup_schedule_reminders(_ts(14, 5)))
             assert len(ls.state["schedule_reminder_messages"]) == 1
-            asyncio.run(ls.cleanup_schedule_reminders(_ts(15, 1)))
+            asyncio.run(sr.cleanup_schedule_reminders(_ts(15, 1)))
             assert ls.state["schedule_reminder_messages"] == []
 
 

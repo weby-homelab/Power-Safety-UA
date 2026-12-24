@@ -14,7 +14,6 @@ import subprocess
 import sys
 import re
 import hashlib
-import math
 from dotenv import load_dotenv
 
 from app.locations import (
@@ -65,7 +64,6 @@ os.makedirs(DATA_DIR, exist_ok=True)
 
 
 from app.config_runtime import get_config  # noqa: E402
-from app.telegram_client import TelegramClient  # noqa: E402
 
 
 def get_admin_chat_id():
@@ -763,247 +761,6 @@ def get_next_scheduled_event(event_time, look_for_light):
     except Exception as e:
         logger.error(f"Error in get_next_scheduled_event: {e}")
         return None
-
-
-def _slot_value(value):
-    """Schedule slot as bool, or None when the slot is unknown."""
-    return value if isinstance(value, bool) else None
-
-
-def _load_schedule_timeline(now_dt):
-    """
-    Returns (day_start_dt, slots): 96 half-hour slots for today and tomorrow
-    (True = light on, False = scheduled outage, None = unknown), or None when
-    today's schedule is missing or emergency (scheduled times are not valid then).
-    """
-    if not os.path.exists(SCHEDULE_FILE):
-        return None
-    with open(SCHEDULE_FILE, "r") as f:
-        data = json.load(f)
-
-    today_str = now_dt.strftime("%Y-%m-%d")
-    tomorrow_str = (now_dt + datetime.timedelta(days=1)).strftime("%Y-%m-%d")
-
-    source, is_emergency = get_best_source_internal(data, today_str)
-    if not source or is_emergency:
-        return None
-    group_key = list(source.keys())[0]
-    today_slots = (source[group_key].get(today_str) or {}).get("slots")
-    if not today_slots:
-        return None
-    slots = [_slot_value(v) for v in list(today_slots)[:48]]
-    slots += [None] * (48 - len(slots))
-
-    t_source, t_emergency = get_best_source_internal(data, tomorrow_str)
-    t_slots = None
-    if t_source and not t_emergency:
-        t_key = list(t_source.keys())[0]
-        t_slots = (t_source[t_key].get(tomorrow_str) or {}).get("slots")
-    if t_slots:
-        tail = [_slot_value(v) for v in list(t_slots)[:48]]
-        slots += tail + [None] * (48 - len(tail))
-    else:
-        slots += [None] * 48
-
-    day_start = now_dt.replace(hour=0, minute=0, second=0, microsecond=0)
-    return day_start, slots
-
-
-def get_upcoming_schedule_transitions(now_ts, horizon_sec):
-    """
-    Scheduled light transitions starting within (now, now + horizon_sec].
-    Each item: {"at": ts, "is_up": bool, "start": datetime, "end": datetime|None}.
-    "end" is None when the block runs past the known schedule.
-    """
-    now_dt = datetime.datetime.fromtimestamp(now_ts, KYIV_TZ)
-    timeline = _load_schedule_timeline(now_dt)
-    if not timeline:
-        return []
-    day_start, slots = timeline
-
-    def slot_dt(idx):
-        days, rem = divmod(idx, 48)
-        base = day_start + datetime.timedelta(days=days)
-        return base.replace(hour=rem // 2, minute=30 if rem % 2 else 0)
-
-    result = []
-    for i in range(1, len(slots)):
-        prev, cur = slots[i - 1], slots[i]
-        if prev is None or cur is None or prev == cur:
-            continue
-        start_dt = slot_dt(i)
-        at = start_dt.timestamp()
-        if at <= now_ts:
-            continue
-        if at - now_ts > horizon_sec:
-            break
-        end_dt = None
-        for j in range(i + 1, len(slots)):
-            if slots[j] != cur:
-                if slots[j] is not None:
-                    end_dt = slot_dt(j)
-                break
-        result.append({"at": at, "is_up": cur, "start": start_dt, "end": end_dt})
-    return result
-
-
-def format_block_duration(seconds):
-    total_min = int(round(seconds / 60))
-    d, rem = divmod(total_min, 24 * 60)
-    h, m = divmod(rem, 60)
-    parts = []
-    if d:
-        parts.append(f"{d} д")
-    if h:
-        parts.append(f"{h} год")
-    if m:
-        parts.append(f"{m} хв")
-    return " ".join(parts) if parts else "0 хв"
-
-
-def format_schedule_reminder(transition, minutes_left):
-    cfg = get_config()
-    txt = cfg.get("ui", {}).get("text", {})
-    if transition["is_up"]:
-        header = txt.get("reminder_up", "Через {minutes} хв планове увімкнення світла")
-        icon = txt.get("reminder_up_icon", "💡")
-    else:
-        header = txt.get("reminder_down", "Через {minutes} хв планове відключення")
-        icon = txt.get("reminder_down_icon", "🔦")
-
-    start_dt = transition["start"]
-    end_dt = transition.get("end")
-    start_t = start_dt.strftime("%H:%M")
-    if end_dt is not None:
-        dur = format_block_duration((end_dt - start_dt).total_seconds())
-        interval = f"{icon} {start_t} — {end_dt.strftime('%H:%M')} ({dur})"
-    else:
-        interval = f"{icon} з {start_t}"
-    return f"{header.format(minutes=minutes_left)}\n{interval}"
-
-
-def get_schedule_reminder_settings():
-    notif = get_config().get("advanced", {}).get("notifications", {})
-
-    def as_bool(value, default):
-        if value is None:
-            return default
-        return str(value).lower() not in ("false", "0", "no", "")
-
-    enabled = as_bool(notif.get("telegram_schedule_reminders"), False)
-    autodelete = as_bool(notif.get("schedule_reminder_autodelete"), True)
-    try:
-        lead = int(notif.get("schedule_reminder_minutes", 15))
-    except (TypeError, ValueError):
-        lead = 15
-    return enabled, max(1, min(lead, 180)), autodelete
-
-
-def _reminder_chat_id():
-    if "PYTEST_CURRENT_TEST" in os.environ:
-        return get_admin_chat_id()
-    return get_telegram_channel_id_cfg()
-
-
-# Give up deleting a reminder this long after its scheduled time
-# (message already gone, bot lost rights, Telegram outage, ...).
-REMINDER_DELETE_GRACE_SEC = 3600
-
-
-async def cleanup_schedule_reminders(now_ts):
-    """Deletes reminders whose scheduled event has happened (or the light already switched)."""
-    pending = state.get("schedule_reminder_messages")
-    if not isinstance(pending, list) or not pending:
-        return 0
-    token = get_telegram_token()
-    keep, deleted = [], 0
-    for item in pending:
-        try:
-            at = float(item.get("at", 0))
-            target = "up" if item.get("is_up") else "down"
-            if now_ts < at and state.get("status") != target:
-                keep.append(item)
-                continue
-            ok = False
-            if token and item.get("chat_id") and item.get("message_id"):
-                client = TelegramClient(token, item["chat_id"])
-                ok = await asyncio.to_thread(client.delete_message, item["message_id"])
-            if ok:
-                deleted += 1
-            elif now_ts < at + REMINDER_DELETE_GRACE_SEC:
-                keep.append(item)
-        except Exception as e:
-            logger.error(f"Schedule reminder cleanup error: {e}")
-    if len(keep) != len(pending):
-        state["schedule_reminder_messages"] = keep
-        await save_state()
-    return deleted
-
-
-async def check_schedule_reminders(now_ts=None):
-    """Telegram reminder N minutes before each scheduled outage and power return."""
-    now_ts = time.time() if now_ts is None else now_ts
-    enabled, lead, autodelete = get_schedule_reminder_settings()
-
-    # Runs even when reminders are switched off, so nothing is left behind.
-    await cleanup_schedule_reminders(now_ts)
-
-    if not enabled:
-        return []
-    if state.get("quiet_mode") == "forced_on":
-        return []
-
-    try:
-        transitions = get_upcoming_schedule_transitions(now_ts, lead * 60)
-    except Exception as e:
-        logger.error(f"Schedule reminder error: {e}")
-        return []
-
-    sent = state.get("schedule_reminders_sent")
-    if not isinstance(sent, dict):
-        sent = {}
-    sent = {k: v for k, v in sent.items() if v >= now_ts - 86400}
-
-    token, chat_id = get_telegram_token(), _reminder_chat_id()
-    pending = list(state.get("schedule_reminder_messages") or [])
-
-    messages = []
-    for tr in transitions:
-        key = f"{tr['start'].strftime('%Y-%m-%dT%H:%M')}|{'up' if tr['is_up'] else 'down'}"
-        if key in sent:
-            continue
-        # Light is already in the target state: the reminder would be noise.
-        if state.get("status") == ("up" if tr["is_up"] else "down"):
-            continue
-        if not token or not chat_id:
-            logger.info("Telegram configuration missing (TOKEN or CHAT_ID)")
-            break
-        minutes_left = max(1, math.ceil((tr["at"] - now_ts) / 60))
-        msg = format_schedule_reminder(tr, minutes_left)
-        client = TelegramClient(token, chat_id)
-        message_id = await asyncio.to_thread(client.send_message, msg, silent=False)
-        sent[key] = tr["at"]
-        messages.append(msg)
-        if message_id:
-            telegram_messages_total.labels(type="channel").inc()
-            if autodelete:
-                pending.append(
-                    {
-                        "chat_id": str(chat_id),
-                        "message_id": message_id,
-                        "at": tr["at"],
-                        "is_up": tr["is_up"],
-                    }
-                )
-        else:
-            telegram_errors_total.inc()
-        logger.info("schedule_reminder_sent", key=key, minutes_left=minutes_left)
-
-    if messages or sent != state.get("schedule_reminders_sent"):
-        state["schedule_reminders_sent"] = sent
-        state["schedule_reminder_messages"] = pending
-        await save_state()
-    return messages
 
 
 def format_event_message(
@@ -3008,6 +2765,8 @@ async def schedule_loop():
         if now_str in report_times:
             logger.info(f"Triggering scheduled report at {now_str}...")
             trigger_daily_report_update(is_final=False)
+
+        from app.schedule_reminders import check_schedule_reminders
 
         await check_schedule_reminders()
 
