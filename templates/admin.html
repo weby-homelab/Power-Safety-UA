@@ -594,6 +594,24 @@
                     </select>
                 </div>
                 <div class="form-group">
+                    <label>Telegram: Нагадування за графіком <span class="info-icon">i<span class="tooltip">Надсилати повідомлення незадовго до планового відключення та планового увімкнення світла за графіком. (Telegram: Schedule reminders)</span></span></label>
+                    <select id="adv-notif-reminders">
+                        <option value="false">Вимкнено</option>
+                        <option value="true">Увімкнено</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Нагадувати за, хв <span class="info-icon">i<span class="tooltip">За скільки хвилин до планового відключення / увімкнення надсилати нагадування (1–180).</span></span></label>
+                    <input type="number" id="adv-notif-reminder-min" min="1" max="180" placeholder="15">
+                </div>
+                <div class="form-group">
+                    <label>Видаляти нагадування <span class="info-icon">i<span class="tooltip">Видаляти нагадування з каналу, коли планова подія настала або світло вже змінило стан, щоб не засмічувати канал.</span></span></label>
+                    <select id="adv-notif-reminder-del">
+                        <option value="true">Так</option>
+                        <option value="false">Ні</option>
+                    </select>
+                </div>
+                <div class="form-group">
                     <label style="white-space: nowrap; display: flex; align-items: center; gap: 5px;">API Пуш (Webhook) <span class="info-icon">i<span class="tooltip">URL для зовнішніх скриптів моніторингу. На цей адрес пристрій має слати запити для підтвердження наявності світла.</span></span></label>
                     <div style="display: flex; gap: 5px; align-items: center; width: 100%;">
                         <input type="text" id="info-push-api" readonly style="background: rgba(255,255,255,0.05); color: #888; flex: 1; min-width: 0;">
@@ -1367,6 +1385,11 @@
                         setVal('adv-notif-alerts', adv.notifications.telegram_air_raid_alerts !== false ? 'true' : 'false');
                         setVal('adv-notif-daily-reports', adv.notifications.telegram_daily_reports !== false ? 'true' : 'false');
                         setVal('adv-notif-weekly-reports', adv.notifications.telegram_weekly_reports !== false ? 'true' : 'false');
+                        // Same Boolean rules as app/schedule_reminders.py (config may hold "true"/"false" strings).
+                        const reminderBool = (v, def) => (v === undefined || v === null) ? def : !['false', '0', 'no', ''].includes(String(v).toLowerCase());
+                        setVal('adv-notif-reminders', reminderBool(adv.notifications.telegram_schedule_reminders, false) ? 'true' : 'false');
+                        setVal('adv-notif-reminder-min', adv.notifications.schedule_reminder_minutes || 15);
+                        setVal('adv-notif-reminder-del', reminderBool(adv.notifications.schedule_reminder_autodelete, true) ? 'true' : 'false');
                     }
                     if (adv.dashboard) {
                         setVal('adv-db-aq', adv.dashboard.show_aq ? 'true' : 'false');
@@ -1582,7 +1605,10 @@
                     report_times: getVal('adv-notif-times').split(',').map(s => s.trim()).filter(s => s),
                     telegram_air_raid_alerts: getVal('adv-notif-alerts') === 'true',
                     telegram_daily_reports: getVal('adv-notif-daily-reports') === 'true',
-                    telegram_weekly_reports: getVal('adv-notif-weekly-reports') === 'true'
+                    telegram_weekly_reports: getVal('adv-notif-weekly-reports') === 'true',
+                    telegram_schedule_reminders: getVal('adv-notif-reminders') === 'true',
+                    schedule_reminder_minutes: Math.min(180, Math.max(1, getNum('adv-notif-reminder-min', 15) || 15)),
+                    schedule_reminder_autodelete: getVal('adv-notif-reminder-del') !== 'false'
                 };
                 config.advanced.dashboard = {
                     show_aq: getVal('adv-db-aq') === 'true',
