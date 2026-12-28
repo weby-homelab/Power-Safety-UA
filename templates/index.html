@@ -260,6 +260,112 @@
         #modal { display: none; position: fixed; z-index: 1000; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.98); padding: 16px; align-items: center; justify-content: center; }
         #modal img { max-width: 100%; max-height: 90vh; border-radius: 16px; }
 
+        /* Push Preferences Modal & Toast */
+        #push-prefs-modal {
+            display: none;
+            position: fixed;
+            z-index: 1100;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.72);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            padding: 16px;
+            align-items: center;
+            justify-content: center;
+        }
+        .prefs-dialog {
+            width: 100%;
+            max-width: 420px;
+            background: var(--bg-color);
+            border: 1px solid var(--card-border);
+            border-radius: 24px;
+            padding: 24px;
+            box-shadow: var(--card-shadow);
+            color: var(--text-primary);
+        }
+        .prefs-title { font-size: 1.15rem; font-weight: 800; margin-bottom: 16px; }
+        .prefs-field { margin-bottom: 14px; }
+        .prefs-field label {
+            display: block;
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-secondary);
+            margin-bottom: 6px;
+        }
+        .prefs-check {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 12px 14px;
+            border-radius: 14px;
+            border: 1px solid var(--card-border);
+            background: var(--card-bg);
+            cursor: pointer;
+            font-size: 0.92rem;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+        .prefs-check input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            accent-color: var(--accent);
+            cursor: pointer;
+        }
+        .prefs-select {
+            width: 100%;
+            padding: 11px 12px;
+            border-radius: 12px;
+            border: 1px solid var(--card-border);
+            background: var(--card-bg);
+            color: var(--text-primary);
+            font-size: 0.92rem;
+            font-family: inherit;
+        }
+        .prefs-select option {
+            background: var(--bg-color);
+            color: var(--text-primary);
+        }
+        .prefs-hint {
+            font-size: 0.8rem;
+            line-height: 1.45;
+            color: var(--text-secondary);
+            margin: 12px 0 18px;
+            padding: 10px 12px;
+            border-radius: 12px;
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+        }
+        .prefs-actions { display: flex; gap: 10px; justify-content: flex-end; }
+        .prefs-btn {
+            padding: 10px 16px;
+            border-radius: 12px;
+            border: 1px solid var(--card-border);
+            font-size: 0.9rem;
+            font-weight: 700;
+            font-family: inherit;
+            cursor: pointer;
+        }
+        .prefs-btn-cancel { background: var(--card-bg); color: var(--text-primary); }
+        .prefs-btn-save { background: var(--accent); color: #fff; border-color: transparent; }
+        #pwa-toast {
+            display: none;
+            position: fixed;
+            left: 50%;
+            bottom: 24px;
+            transform: translateX(-50%);
+            z-index: 1200;
+            padding: 10px 18px;
+            border-radius: 999px;
+            background: rgba(15, 23, 42, 0.94);
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            font-size: 0.88rem;
+            font-weight: 600;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
+            max-width: calc(100vw - 32px);
+            text-align: center;
+        }
+
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after {
                 animation-duration: 0.01ms !important;
@@ -282,6 +388,7 @@
             <div class="logo" id="logo-text">СВІТЛО<span>⚡</span>БЕЗПЕКА</div>
             <div style="display: flex; gap: 8px; align-items: center;">
                 <div id="bell-btn" class="bell-btn off" onclick="toggleNotifications()" title="Увімкнути сповіщення">🔕</div>
+                <div id="push-prefs-btn" class="bell-btn" onclick="openPushPrefsModal()" title="Налаштування сповіщень" aria-label="Налаштування сповіщень">⚙️</div>
                 <div id="lang-btn" class="lang-btn" onclick="toggleLang()" title="Switch to English">EN</div>
             </div>
         </header>
@@ -375,6 +482,20 @@
                 connStatus: "⚠️ Втрачено з'єднання з сервером. Перепідключення...",
                 bellTitle: "Увімкнути сповіщення",
                 bellTitleOff: "Вимкнути сповіщення",
+                prefsBtnTitle: "Налаштування сповіщень",
+                prefsModalTitle: "Налаштування сповіщень",
+                prefsRemindersLabel: "Нагадування за графіком",
+                prefsMinutesLabel: "Попереджати за",
+                prefsMinSuffix: "хв",
+                prefsNightLabel: "Нічний режим (21:00–07:00)",
+                prefsNightSilent: "🌙 Тихо вночі (без звуку)",
+                prefsNightOff: "😴 Не турбувати вночі (21:00–07:00)",
+                prefsNightAlways: "🛡️ На чергуванні 24/7 (зі звуком і вібрацією)",
+                prefsHint: "Нагадування пропускають аварійні графіки та вже змінений стан світла. Режим «На чергуванні 24/7» надсилає персональні push-сповіщення навіть під час тихого режиму Telegram-каналу.",
+                prefsCancel: "Скасувати",
+                prefsSave: "Зберегти",
+                prefsSavedToast: "Налаштування сповіщень збережено",
+                prefsSaveErrToast: "Не вдалося зберегти на сервері",
                 toastNotificationsOn: "Сповіщення увімкнено",
                 toastNotificationsOff: "Сповіщення вимкнено",
                 alertNotificationsBrowser: "Будь ласка, дозвольте сповіщення у налаштуваннях браузера",
@@ -423,6 +544,20 @@
                 connStatus: "⚠️ Connection to server lost. Reconnecting...",
                 bellTitle: "Enable notifications",
                 bellTitleOff: "Disable notifications",
+                prefsBtnTitle: "Notification settings",
+                prefsModalTitle: "Notification settings",
+                prefsRemindersLabel: "Schedule reminders",
+                prefsMinutesLabel: "Notify before",
+                prefsMinSuffix: "min",
+                prefsNightLabel: "Night mode (21:00–07:00)",
+                prefsNightSilent: "🌙 Silent at night (no sound)",
+                prefsNightOff: "😴 Do not disturb at night (21:00–07:00)",
+                prefsNightAlways: "🛡️ On duty 24/7 (sound & vibration)",
+                prefsHint: "Reminders skip emergency schedules and already-switched power states. \"On duty 24/7\" sends personal push alerts even during the Telegram channel's Quiet Mode.",
+                prefsCancel: "Cancel",
+                prefsSave: "Save",
+                prefsSavedToast: "Notification settings saved",
+                prefsSaveErrToast: "Failed to save on server",
                 toastNotificationsOn: "Notifications enabled",
                 toastNotificationsOff: "Notifications disabled",
                 alertNotificationsBrowser: "Please allow notifications in your browser settings",
@@ -530,6 +665,30 @@
             const scheduleGrid = document.getElementById('schedule-grid');
             if (scheduleGrid) scheduleGrid.setAttribute('aria-label', t.scheduleGridLabel);
 
+            // Push prefs modal translations
+            const prefsBtn = document.getElementById('push-prefs-btn');
+            if (prefsBtn) {
+                prefsBtn.title = t.prefsBtnTitle;
+                prefsBtn.setAttribute('aria-label', t.prefsBtnTitle);
+            }
+            const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.innerText = val; };
+            setTxt('prefs-modal-title', t.prefsModalTitle);
+            setTxt('prefs-reminders-text', t.prefsRemindersLabel);
+            setTxt('prefs-minutes-label', t.prefsMinutesLabel);
+            setTxt('prefs-night-label', t.prefsNightLabel);
+            setTxt('prefs-night-opt-silent', t.prefsNightSilent);
+            setTxt('prefs-night-opt-off', t.prefsNightOff);
+            setTxt('prefs-night-opt-always', t.prefsNightAlways);
+            setTxt('prefs-hint-text', t.prefsHint);
+            setTxt('prefs-btn-cancel', t.prefsCancel);
+            setTxt('prefs-btn-save', t.prefsSave);
+            const minSel = document.getElementById('pwa-pref-minutes');
+            if (minSel) {
+                Array.from(minSel.options).forEach((opt) => {
+                    opt.textContent = `${opt.value} ${t.prefsMinSuffix}`;
+                });
+            }
+
             // Update bell UI title/icon
             updateBellUI();
         }
@@ -564,6 +723,136 @@
             return outputArray;
         }
 
+        const DEFAULT_PUSH_PREFS = {
+            schedule_reminders: false,
+            reminder_minutes: 15,
+            night_policy: 'silent'
+        };
+
+        function loadPushPrefs() {
+            try {
+                const raw = JSON.parse(localStorage.getItem('pushPrefs') || 'null');
+                if (!raw || typeof raw !== 'object') return { ...DEFAULT_PUSH_PREFS };
+                const mins = parseInt(raw.reminder_minutes, 10);
+                const policy = ['silent', 'off', 'always'].includes(raw.night_policy) ? raw.night_policy : 'silent';
+                return {
+                    schedule_reminders: Boolean(raw.schedule_reminders),
+                    reminder_minutes: Number.isFinite(mins) ? Math.min(180, Math.max(1, mins)) : 15,
+                    night_policy: policy
+                };
+            } catch (e) {
+                return { ...DEFAULT_PUSH_PREFS };
+            }
+        }
+
+        function savePushPrefsLocal(prefs) {
+            localStorage.setItem('pushPrefs', JSON.stringify(prefs));
+        }
+
+        function openPushPrefsModal() {
+            triggerHaptic(15);
+            const prefs = loadPushPrefs();
+            const remEl = document.getElementById('pwa-pref-reminders');
+            const minEl = document.getElementById('pwa-pref-minutes');
+            const nightEl = document.getElementById('pwa-pref-night');
+            if (remEl) remEl.checked = prefs.schedule_reminders;
+            if (minEl) {
+                const val = String(prefs.reminder_minutes);
+                minEl.value = Array.from(minEl.options).some(o => o.value === val) ? val : '15';
+            }
+            if (nightEl) nightEl.value = prefs.night_policy;
+            const modal = document.getElementById('push-prefs-modal');
+            if (modal) modal.style.display = 'flex';
+        }
+
+        function closePushPrefsModal() {
+            const modal = document.getElementById('push-prefs-modal');
+            if (modal) modal.style.display = 'none';
+        }
+
+        async function subscribeWebPush(prefs) {
+            if (!('serviceWorker' in navigator && 'PushManager' in window)) return null;
+            const reg = await Promise.race([
+                navigator.serviceWorker.ready,
+                new Promise((_, reject) => setTimeout(() => reject(new Error('SW ready timeout')), 5000))
+            ]);
+            const keyResp = await fetch('/api/push/vapid-key');
+            const keyData = await keyResp.json();
+            if (!keyData.publicKey) return null;
+            let sub = await reg.pushManager.getSubscription();
+            if (!sub) {
+                sub = await reg.pushManager.subscribe({
+                    userVisibleOnly: true,
+                    applicationServerKey: urlBase64ToUint8Array(keyData.publicKey)
+                });
+            }
+            await fetch('/api/push/subscribe', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ subscription: sub.toJSON(), prefs })
+            });
+            localStorage.setItem('pushEndpoint', sub.endpoint);
+            return sub;
+        }
+
+        async function savePushPrefs() {
+            const t = translations[currentLang];
+            const prefs = {
+                schedule_reminders: Boolean(document.getElementById('pwa-pref-reminders')?.checked),
+                reminder_minutes: Math.min(180, Math.max(1, parseInt(document.getElementById('pwa-pref-minutes')?.value, 10) || 15)),
+                night_policy: ['silent', 'off', 'always'].includes(document.getElementById('pwa-pref-night')?.value)
+                    ? document.getElementById('pwa-pref-night').value
+                    : 'silent'
+            };
+            savePushPrefsLocal(prefs);
+            try {
+                if (prefs.schedule_reminders && !notificationsEnabled) {
+                    let permission = window.Notification ? Notification.permission : 'denied';
+                    if (permission !== 'granted' && window.Notification) {
+                        permission = await Notification.requestPermission();
+                    }
+                    if (permission !== 'granted') {
+                        alert(t.alertNotificationsBrowser);
+                        closePushPrefsModal();
+                        return;
+                    }
+                    notificationsEnabled = true;
+                    localStorage.setItem('notifications', 'true');
+                    updateBellUI();
+                    await subscribeWebPush(prefs);
+                } else if ('serviceWorker' in navigator && 'PushManager' in window) {
+                    const reg = await Promise.race([
+                        navigator.serviceWorker.ready,
+                        new Promise((_, reject) => setTimeout(() => reject(new Error('SW ready timeout')), 4000))
+                    ]);
+                    const sub = await reg.pushManager.getSubscription();
+                    if (sub) {
+                        const resp = await fetch('/api/push/preferences', {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({ endpoint: sub.endpoint, prefs })
+                        });
+                        if (resp.status === 404) {
+                            await fetch('/api/push/subscribe', {
+                                method: 'POST',
+                                headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify({ subscription: sub.toJSON(), prefs })
+                            });
+                        } else if (!resp.ok) {
+                            throw new Error(`HTTP ${resp.status}`);
+                        }
+                    } else if (notificationsEnabled && window.Notification && Notification.permission === 'granted') {
+                        await subscribeWebPush(prefs);
+                    }
+                }
+                showToast(t.prefsSavedToast);
+            } catch (err) {
+                console.warn('Push preferences sync error:', err);
+                showToast(t.prefsSaveErrToast);
+            }
+            closePushPrefsModal();
+        }
+
         async function toggleNotifications() {
             triggerHaptic([15, 30, 15]);
             if (!notificationsEnabled) {
@@ -580,29 +869,10 @@
                         showToast(translations[currentLang].toastNotificationsOn);
 
                         // Subscribe to Web Push in background with timeout protection
-                        if ('serviceWorker' in navigator && 'PushManager' in window) {
-                            try {
-                                const reg = await Promise.race([
-                                    navigator.serviceWorker.ready,
-                                    new Promise((_, reject) => setTimeout(() => reject(new Error('SW ready timeout')), 5000))
-                                ]);
-                                const keyResp = await fetch('/api/push/vapid-key');
-                                const keyData = await keyResp.json();
-                                if (keyData.publicKey) {
-                                    const sub = await reg.pushManager.subscribe({
-                                        userVisibleOnly: true,
-                                        applicationServerKey: urlBase64ToUint8Array(keyData.publicKey)
-                                    });
-                                    await fetch('/api/push/subscribe', {
-                                        method: 'POST',
-                                        headers: {'Content-Type': 'application/json'},
-                                        body: JSON.stringify({subscription: sub.toJSON()})
-                                    });
-                                    localStorage.setItem('pushEndpoint', sub.endpoint);
-                                }
-                            } catch (pushErr) {
-                                console.warn('Push subscription background error or timeout:', pushErr);
-                            }
+                        try {
+                            await subscribeWebPush(loadPushPrefs());
+                        } catch (pushErr) {
+                            console.warn('Push subscription background error or timeout:', pushErr);
                         }
                     } else {
                         alert(translations[currentLang].alertNotificationsBrowser);
@@ -649,8 +919,14 @@
             }
         }
 
+        let _toastTimer = null;
         function showToast(text) {
-            console.log(text); // Placeholder for a toast if needed
+            const el = document.getElementById('pwa-toast');
+            if (!el) return;
+            el.innerText = text;
+            el.style.display = 'block';
+            if (_toastTimer) clearTimeout(_toastTimer);
+            _toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3000);
         }
 
         function playDing() {
@@ -1171,7 +1447,7 @@
                                     await fetch('/api/push/subscribe', {
                                         method: 'POST',
                                         headers: {'Content-Type': 'application/json'},
-                                        body: JSON.stringify({subscription: newSub.toJSON()})
+                                        body: JSON.stringify({subscription: newSub.toJSON(), prefs: loadPushPrefs()})
                                     });
                                 }
                             } catch (e) { console.log('Push re-subscribe skipped:', e); }
@@ -1186,6 +1462,41 @@
             }
         }
     </script>
+    <div id="push-prefs-modal" role="dialog" aria-modal="true" aria-labelledby="prefs-modal-title" onclick="if (event.target === this) closePushPrefsModal();">
+        <div class="prefs-dialog">
+            <div class="prefs-title" id="prefs-modal-title">Налаштування сповіщень</div>
+            <div class="prefs-field">
+                <label class="prefs-check" for="pwa-pref-reminders">
+                    <input type="checkbox" id="pwa-pref-reminders">
+                    <span id="prefs-reminders-text">Нагадування за графіком</span>
+                </label>
+            </div>
+            <div class="prefs-field">
+                <label id="prefs-minutes-label" for="pwa-pref-minutes">Попереджати за</label>
+                <select id="pwa-pref-minutes" class="prefs-select">
+                    <option value="5">5 хв</option>
+                    <option value="10">10 хв</option>
+                    <option value="15" selected>15 хв</option>
+                    <option value="30">30 хв</option>
+                    <option value="60">60 хв</option>
+                </select>
+            </div>
+            <div class="prefs-field">
+                <label id="prefs-night-label" for="pwa-pref-night">Нічний режим (21:00–07:00)</label>
+                <select id="pwa-pref-night" class="prefs-select">
+                    <option value="silent" id="prefs-night-opt-silent">🌙 Тихо вночі (без звуку)</option>
+                    <option value="off" id="prefs-night-opt-off">😴 Не турбувати вночі (21:00–07:00)</option>
+                    <option value="always" id="prefs-night-opt-always">🛡️ На чергуванні 24/7 (зі звуком і вібрацією)</option>
+                </select>
+            </div>
+            <div class="prefs-hint" id="prefs-hint-text">Нагадування пропускають аварійні графіки та вже змінений стан світла. Режим «На чергуванні 24/7» надсилає персональні push-сповіщення навіть під час тихого режиму Telegram-каналу.</div>
+            <div class="prefs-actions">
+                <button type="button" class="prefs-btn prefs-btn-cancel" id="prefs-btn-cancel" onclick="closePushPrefsModal()">Скасувати</button>
+                <button type="button" class="prefs-btn prefs-btn-save" id="prefs-btn-save" onclick="savePushPrefs()">Зберегти</button>
+            </div>
+        </div>
+    </div>
+    <div id="pwa-toast" role="status" aria-live="polite"></div>
     <noscript>
         <div style="padding:20px;text-align:center;color:#ccc">
             <p>Для роботи дашборду потрібен JavaScript.</p>

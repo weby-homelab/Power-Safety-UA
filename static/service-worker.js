@@ -1,4 +1,4 @@
-const CACHE_NAME = 'power-safety-v3.9.21';
+const CACHE_NAME = 'power-safety-v3.11.0';
 const ASSETS = [
     '/',
     '/manifest.json',
@@ -80,21 +80,25 @@ self.addEventListener('push', (event) => {
         }
     }
 
-    event.waitUntil(
-        self.registration.showNotification(data.title, {
-            body: data.body,
-            icon: data.icon || '/static/icon-192.png',
-            badge: data.badge || '/static/favicon.png',
-            vibrate: [200, 100, 200],
-            data: { url: data.url || '/' },
-            actions: [
-                { action: 'open', title: 'Відкрити' },
-                { action: 'dismiss', title: 'Закрити' }
-            ],
-            tag: 'power-status',
-            renotify: true
-        })
-    );
+    const isSilent = Boolean(data.silent);
+    const options = {
+        body: data.body,
+        icon: data.icon || '/static/icon-192.png',
+        badge: data.badge || '/static/favicon.png',
+        data: { url: data.url || '/' },
+        actions: [
+            { action: 'open', title: 'Відкрити' },
+            { action: 'dismiss', title: 'Закрити' }
+        ],
+        tag: data.tag || 'power-status',
+        silent: isSilent,
+        renotify: !isSilent
+    };
+    if (!isSilent) {
+        options.vibrate = Array.isArray(data.vibrate) ? data.vibrate : [200, 100, 200];
+    }
+
+    event.waitUntil(self.registration.showNotification(data.title, options));
 });
 
 self.addEventListener('notificationclose', () => {});

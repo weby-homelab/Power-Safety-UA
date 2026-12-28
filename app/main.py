@@ -77,6 +77,7 @@ from app.light_service import (  # noqa: E402
 
 from app.push_service import (  # noqa: E402
     save_subscription,
+    update_subscription_prefs,
     remove_subscription,
     send_push_notification,
     VAPID_PUBLIC_KEY,
@@ -85,6 +86,9 @@ from app.reports.visual import UNKNOWN_ICON  # noqa: E402
 from app.storage import StorageUtils  # noqa: E402
 from app.models import (  # noqa: E402
     AdminConfigRequest,
+    PushPreferencesUpdateRequest,
+    PushSubscribePayload,
+    PushUnsubscribeRequest,
     QuietModeRequest,
     SafetyNetReactRequest,
     LogAddRequest,
@@ -1532,21 +1536,28 @@ def get_vapid_key():
 
 @app.post("/api/push/subscribe")
 @limiter.limit("10/minute")
-async def push_subscribe(request: Request, data: dict = Body(...)):
-    subscription = data.get("subscription")
-    if not subscription or not subscription.get("endpoint"):
-        raise HTTPException(status_code=400, detail="Invalid subscription")
-    save_subscription(subscription)
-    return {"status": "ok"}
+async def push_subscribe(request: Request, data: PushSubscribePayload):
+    sub_dict = data.subscription.model_dump(exclude_none=True)
+    prefs_dict = data.prefs.model_dump() if data.prefs is not None else None
+    saved_prefs = await asyncio.to_thread(save_subscription, sub_dict, prefs_dict)
+    return {"status": "ok", "prefs": saved_prefs}
+
+
+@app.post("/api/push/preferences")
+@limiter.limit("20/minute")
+async def push_update_preferences(request: Request, data: PushPreferencesUpdateRequest):
+    saved_prefs = await asyncio.to_thread(
+        update_subscription_prefs, data.endpoint, data.prefs.model_dump()
+    )
+    if saved_prefs is None:
+        raise HTTPException(status_code=404, detail="Subscription not found")
+    return {"status": "ok", "prefs": saved_prefs}
 
 
 @app.post("/api/push/unsubscribe")
 @limiter.limit("10/minute")
-async def push_unsubscribe(request: Request, data: dict = Body(...)):
-    endpoint = data.get("endpoint", "")
-    if not endpoint:
-        raise HTTPException(status_code=400, detail="Missing endpoint")
-    remove_subscription(endpoint)
+async def push_unsubscribe(request: Request, data: PushUnsubscribeRequest):
+    await asyncio.to_thread(remove_subscription, data.endpoint)
     return {"status": "ok"}
 
 

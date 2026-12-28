@@ -1,14 +1,21 @@
-"""Telegram reminders shortly before scheduled outages and power returns.
+"""Schedule reminders shortly before planned outages and power returns.
 
 Runs in its own worker loop (:func:`schedule_reminders_loop`, every 30 s) so
-Telegram delays never block ``schedule_loop``. Reminders are opt-in
-(``advanced.notifications.telegram_schedule_reminders``), sent silently during
-night hours (21:00–07:00 Europe/Kyiv) by default, and deleted from the channel
-once the announced event has happened.
+delivery delays never block ``schedule_loop``.
+
+- Telegram channel reminders are opt-in
+  (``advanced.notifications.telegram_schedule_reminders``), sent silently during
+  night hours (21:00–07:00 Europe/Kyiv) by default, and deleted from the channel
+  once the announced event has happened.
+- Personal PWA Web Push reminders are configured per device via ``prefs`` on the
+  push subscription and run independently of Telegram channel settings and
+  Telegram Quiet Mode (supporting ``silent``, ``off``, and 24/7 ``always``
+  night-shift policies).
 """
 
 import asyncio
 import datetime
+import hashlib
 import json
 import math
 import os
@@ -18,9 +25,16 @@ import structlog
 
 import app.light_service as ls
 from app.metrics import (
+    push_notifications_total,
     state_save_errors,
     telegram_errors_total,
     telegram_messages_total,
+)
+from app.push_service import (
+    get_subscriptions,
+    normalize_push_prefs,
+    remove_subscriptions,
+    send_push_to_subscription,
 )
 from app.telegram_client import TelegramClient
 
@@ -150,6 +164,26 @@ def format_schedule_reminder(transition, minutes_left):
     return f"{rendered_header}\n{interval}"
 
 
+def format_pwa_schedule_reminder(transition, minutes_left):
+    """Returns (title, body) tuple for a personal Web Push schedule reminder."""
+    if transition["is_up"]:
+        title = f"💡 Планове увімкнення через {minutes_left} хв"
+        icon = "💡"
+    else:
+        title = f"⚡ Планове відключення через {minutes_left} хв"
+        icon = "🔦"
+
+    start_dt = transition["start"]
+    end_dt = transition.get("end")
+    start_t = start_dt.strftime("%H:%M")
+    if end_dt is not None:
+        dur = format_block_duration(end_dt.timestamp() - start_dt.timestamp())
+        body = f"{icon} {start_t} — {end_dt.strftime('%H:%M')} ({dur})"
+    else:
+        body = f"{icon} з {start_t}"
+    return title, body
+
+
 def is_night_quiet_hours(now_ts):
     """True during 21:00–07:00 in KYIV_TZ (silent delivery window)."""
     hour = datetime.datetime.fromtimestamp(now_ts, ls.KYIV_TZ).hour
@@ -193,11 +227,16 @@ NIGHT_QUIET_END_HOUR = 7
 # Changes that could not be written to the state file yet. They are re-applied
 # on every commit, so a failed save never causes a duplicate reminder or a
 # reminder that is never deleted (the monitor loop reloads state from disk).
-_unsaved = {"sent": {}, "added": [], "removed": set()}
+_unsaved = {"sent": {}, "added": [], "removed": set(), "pwa_sent": {}}
 
 
 def _has_unsaved():
-    return bool(_unsaved["sent"] or _unsaved["added"] or _unsaved["removed"])
+    return bool(
+        _unsaved["sent"]
+        or _unsaved["added"]
+        or _unsaved["removed"]
+        or _unsaved["pwa_sent"]
+    )
 
 
 def _apply_unsaved(now_ts):
@@ -206,6 +245,13 @@ def _apply_unsaved(now_ts):
     sent.update(_unsaved["sent"])
     ls.state["schedule_reminders_sent"] = {
         k: v for k, v in sent.items() if v >= now_ts - SENT_KEYS_TTL_SEC
+    }
+
+    pwa_sent = ls.state.get("pwa_schedule_reminders_sent")
+    pwa_sent = dict(pwa_sent) if isinstance(pwa_sent, dict) else {}
+    pwa_sent.update(_unsaved["pwa_sent"])
+    ls.state["pwa_schedule_reminders_sent"] = {
+        k: v for k, v in pwa_sent.items() if v >= now_ts - SENT_KEYS_TTL_SEC
     }
 
     msgs = ls.state.get("schedule_reminder_messages")
@@ -217,11 +263,12 @@ def _apply_unsaved(now_ts):
     ]
 
 
-async def _commit(now_ts, sent=None, added=(), removed=()):
+async def _commit(now_ts, sent=None, added=(), removed=(), pwa_sent=None):
     """Merges reminder changes into freshly loaded state and saves it."""
     _unsaved["sent"].update(sent or {})
     _unsaved["added"].extend(added)
     _unsaved["removed"].update(removed)
+    _unsaved["pwa_sent"].update(pwa_sent or {})
     if not _has_unsaved():
         return True
     async with ls.state_mgr:
@@ -234,6 +281,7 @@ async def _commit(now_ts, sent=None, added=(), removed=()):
         _unsaved["sent"].clear()
         _unsaved["added"].clear()
         _unsaved["removed"].clear()
+        _unsaved["pwa_sent"].clear()
     else:
         state_save_errors.inc()
         logger.error("schedule_reminder_state_save_failed")
@@ -269,11 +317,119 @@ async def cleanup_schedule_reminders(now_ts):
     return len(removed)
 
 
+async def check_pwa_schedule_reminders(clock):
+    """Personal Web Push schedule reminders decoupled from Telegram settings.
+
+    Each subscriber chooses whether to enable reminders, how many minutes ahead
+    to alert (1–180), and how to behave during 21:00–07:00 KYIV_TZ:
+    ``silent`` (no sound/vibration), ``off`` (skip at night), or ``always``
+    (24/7 night-shift mode with sound and vibration, even if Telegram Quiet
+    Mode is active).
+    """
+    subs = await asyncio.to_thread(get_subscriptions)
+    if not isinstance(subs, list) or not subs:
+        return 0
+
+    reminder_subs = []
+    for sub in subs:
+        if not isinstance(sub, dict) or not sub.get("endpoint") or not sub.get("keys"):
+            continue
+        prefs = normalize_push_prefs(sub.get("prefs"))
+        if prefs["schedule_reminders"]:
+            reminder_subs.append((sub, prefs))
+
+    if not reminder_subs:
+        return 0
+
+    max_lead = max(p["reminder_minutes"] for _, p in reminder_subs)
+    try:
+        transitions = get_upcoming_schedule_transitions(clock(), max_lead * 60)
+    except Exception as e:
+        logger.error(f"PWA schedule reminder error: {e}")
+        return 0
+
+    if not transitions:
+        return 0
+
+    pwa_sent = ls.state.get("pwa_schedule_reminders_sent")
+    pwa_sent = pwa_sent if isinstance(pwa_sent, dict) else {}
+    new_pwa_sent = {}
+    expired_endpoints = set()
+    sent_count = 0
+
+    for sub, prefs in reminder_subs:
+        endpoint = sub["endpoint"]
+        ep_hash = hashlib.sha256(endpoint.encode("utf-8")).hexdigest()[:12]
+        lead_sec = prefs["reminder_minutes"] * 60
+        policy = prefs["night_policy"]
+
+        for tr in transitions:
+            if ls.state.get("status") == ("up" if tr["is_up"] else "down"):
+                continue
+            now = clock()
+            remaining = tr["at"] - now
+            if remaining <= 0 or remaining > lead_sec:
+                continue
+
+            tr_key = f"{tr['start'].strftime('%Y-%m-%dT%H:%M')}|{'up' if tr['is_up'] else 'down'}"
+            pwa_key = f"{ep_hash}|{tr_key}"
+            if (
+                pwa_key in pwa_sent
+                or pwa_key in _unsaved["pwa_sent"]
+                or pwa_key in new_pwa_sent
+            ):
+                continue
+
+            night = is_night_quiet_hours(now)
+            if night and policy == "off":
+                continue
+
+            silent = night and policy == "silent"
+            vibrate = (
+                [250, 100, 250, 100, 250] if (night and policy == "always") else None
+            )
+            minutes_left = max(1, math.ceil(remaining / 60))
+            title, body = format_pwa_schedule_reminder(tr, minutes_left)
+            tag = f"schedule-reminder-{tr_key}"
+
+            sent_ok, expired = await asyncio.to_thread(
+                send_push_to_subscription,
+                sub,
+                title,
+                body,
+                "/",
+                silent,
+                tag,
+                vibrate,
+            )
+            if expired:
+                expired_endpoints.add(endpoint)
+                break
+            if sent_ok:
+                push_notifications_total.inc()
+                new_pwa_sent[pwa_key] = tr["at"]
+                sent_count += 1
+                logger.info(
+                    "pwa_schedule_reminder_sent",
+                    key=tr_key,
+                    sub_hash=ep_hash,
+                    minutes_left=minutes_left,
+                    silent=silent,
+                    night_policy=policy,
+                )
+
+    if expired_endpoints:
+        await asyncio.to_thread(remove_subscriptions, expired_endpoints)
+    if new_pwa_sent:
+        await _commit(clock(), pwa_sent=new_pwa_sent)
+    return sent_count
+
+
 async def check_schedule_reminders(now_ts=None):
-    """Telegram reminder N minutes before each scheduled outage and power return.
+    """Telegram + personal PWA reminders before scheduled outages and returns.
 
     ``now_ts`` pins the clock (tests); by default the live time is re-read
-    before each step, because Telegram calls can take a while.
+    before each step, because Telegram/Push calls can take a while.
     """
     live = now_ts is None
 
@@ -287,6 +443,9 @@ async def check_schedule_reminders(now_ts=None):
 
     # Runs even when reminders are switched off, so nothing is left behind.
     await cleanup_schedule_reminders(clock())
+
+    # Personal PWA reminders are independent of Telegram settings & Quiet Mode.
+    await check_pwa_schedule_reminders(clock)
 
     if not enabled:
         return []
