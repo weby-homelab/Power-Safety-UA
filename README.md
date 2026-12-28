@@ -33,7 +33,7 @@
 
 Ця гілка (`main`) містить **Docker Edition** проєкту, призначену для швидкого, портативного та ізольованого розгортання в будь-якому середовищі. Це повністю контейнеризована версія, яка є стандартом для сучасних серверів.
 
-> **Статус проєкту:** Stable v3.10.0 (Оновлено: 12.2026)
+> **Статус проєкту:** Stable v3.11.0 (Оновлено: 12.2026)
 > **Архітектура:** FastAPI + Docker Compose + Atomic JSON Flat-DB (fcntl.flock)
 > **Бренд:** Weby Homelab
 
@@ -102,7 +102,7 @@
 Унікальний алгоритм, що мінімізує «інформаційний шум». Система автоматично переходить у стан спокою, якщо за останні 24 години не було відключень, а в планах на завтра немає обмежень (або режим активовано примусово через адмінку).
 * **Повне глушіння реактивних сповіщень:** У режимі спокою пригнічуються реактивні сповіщення про зміну стану мережі (Telegram та Web Push), а також **повністю глушаться усі сповіщення про повітряні тривоги** в Telegram-каналі, щоб не турбувати мешканців чату під час стабільної роботи.
 * **Гарантована доставка підсумків:** Навіть у Quiet Mode гарантовано доставляється фінальний підсумок доби та щопонеділковий тижневий графічний звіт (керується через `telegram_daily_reports` та `telegram_weekly_reports`) із транзакційною персистентністю (`report_delivery_state.json`), блокуванням `fcntl.flock` та захистом від дублювання.
-* **Нагадування за графіком:** Опційні Telegram-нагадування за N хвилин (типово 15) до планового відключення та планового увімкнення світла, з інтервалом і тривалістю блоку (керується через `telegram_schedule_reminders` та `schedule_reminder_minutes`, вмикається в адмінці). У проміжку **21:00–07:00** за київським часом надсилаються без звуку (`schedule_reminder_night_silent`, типово `true`). Після настання події нагадування автоматично видаляється з каналу (`schedule_reminder_autodelete`).
+* **Нагадування за графіком (Telegram та PWA):** Опційні Telegram-нагадування за N хвилин (типово 15) до планового відключення та планового увімкнення світла, з інтервалом і тривалістю блоку (керується через `telegram_schedule_reminders` та `schedule_reminder_minutes`, вмикається в адмінці). У проміжку **21:00–07:00** за київським часом надсилаються без звуку (`schedule_reminder_night_silent`, типово `true`). Після настання події нагадування автоматично видаляється з каналу (`schedule_reminder_autodelete`). У **PWA (Web Push)** кожен користувач може окремо увімкнути персональні нагадування (5–60 хв) та обрати нічний режим (`Тихо`, `Вимкнути вночі` або `На чергуванні 24/7` зі звуком і вібрацією — незалежно від Quiet Mode Telegram-каналу).
 
 ### ⚖️ Пріоритетна обробка графіків та надійність моніторингу
 * **Вибір джерела за пріоритетом:** Налаштовуваний порядок `advanced.data_sources.priority` (`github` / `yasno` / `custom`) об'єднує `uapowerguardkit/outage-data-ua` (`kyiv`, `kyiv-region`, `dnipro`, `odesa`, `poltava`), Yasno API із Circuit Breaker (`25:902` Київ, `3:301` Дніпро ДнЕМ, `3:303` Дніпро ЦЕК або власні ID) та довільний JSON URL.
@@ -128,7 +128,7 @@
 ```mermaid
 flowchart TB
     %% ================================================
-    %% "End-to-End Pipeline" — v3.10.0
+    %% "End-to-End Pipeline" — v3.11.0
     %% ================================================
 
     classDef external fill:#0f766e,stroke:#14b8a6,stroke-width:3px,color:#fff,rx:16px,ry:16px
@@ -243,7 +243,7 @@ description: All-in-one real-time monitoring. Power-Safety-UA — autonomous pow
 applicationCategory: DashboardApplication
 applicationSubCategory: PowerMonitoring
 operatingSystem: Linux
-softwareVersion: 3.10.0
+softwareVersion: 3.11.0
 keywords: power-monitoring, air-raid-alerts, ukraine, fastapi, dashboard, iot, monitoring, blackout, electricity, voltage-monitoring, aqi, air-quality, pwa, real-time, telegram-bot, opentelemetry, kyiv, dnipro, lviv, odesa, kharkiv, radiation, analytics, automation
 author: Weby Homelab (https://github.com/weby-homelab)
 codeRepository: https://github.com/weby-homelab/Power-Safety-UA

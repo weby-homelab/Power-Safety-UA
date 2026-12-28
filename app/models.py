@@ -1,6 +1,8 @@
-from pydantic import BaseModel, Field, RootModel, ConfigDict
-from typing import Dict, List, Optional, Any, Union
+from pydantic import BaseModel, Field, RootModel, ConfigDict, field_validator
+from typing import Dict, List, Literal, Optional, Any, Union
+import ipaddress
 import os
+from urllib.parse import urlparse
 
 
 class AppSettings(BaseModel):
@@ -117,6 +119,7 @@ class AppState(BaseModel):
     alert_location: Optional[str] = None
     schedule_reminders_sent: Dict[str, float] = Field(default_factory=dict)
     schedule_reminder_messages: List[Dict[str, Any]] = Field(default_factory=list)
+    pwa_schedule_reminders_sent: Dict[str, float] = Field(default_factory=dict)
 
 
 class ScheduleDay(BaseModel):
@@ -135,10 +138,68 @@ class SchedulesData(BaseModel):
     github: Optional[Dict[str, Dict[str, ScheduleDay]]] = None
 
 
+def _validate_push_endpoint(value: str) -> str:
+    cleaned = value.strip()
+    parsed = urlparse(cleaned)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or not host:
+        raise ValueError("Push endpoint must be a valid HTTPS URL")
+    if host == "localhost" or host.endswith(".local") or host.endswith(".internal"):
+        raise ValueError("Push endpoint host is not allowed")
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+    if ip is not None and (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_unspecified
+    ):
+        raise ValueError("Push endpoint IP is not allowed")
+    return cleaned
+
+
 class SubscribeRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    endpoint: str = Field(..., min_length=5)
+    endpoint: str = Field(..., min_length=5, max_length=2048)
     keys: dict = Field(...)
+    expirationTime: Optional[Any] = None
+
+    @field_validator("endpoint")
+    @classmethod
+    def validate_endpoint(cls, v: str) -> str:
+        return _validate_push_endpoint(v)
+
+
+class PushPreferences(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    schedule_reminders: bool = False
+    reminder_minutes: int = Field(default=15, ge=1, le=180)
+    night_policy: Literal["silent", "off", "always"] = "silent"
+
+
+class PushSubscribePayload(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    subscription: SubscribeRequest
+    prefs: Optional[PushPreferences] = None
+
+
+class PushPreferencesUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    endpoint: str = Field(..., min_length=5, max_length=2048)
+    prefs: PushPreferences
+
+    @field_validator("endpoint")
+    @classmethod
+    def validate_endpoint(cls, v: str) -> str:
+        return _validate_push_endpoint(v)
+
+
+class PushUnsubscribeRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    endpoint: str = Field(..., min_length=5, max_length=2048)
 
 
 class OutageActionRequest(BaseModel):

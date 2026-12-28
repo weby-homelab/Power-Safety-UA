@@ -14,7 +14,7 @@
 - 📊 Автономну адмін-панель (Glassmorphism з токен-автентифікацією та пресетами міст в один клік) і PWA-дашборд.
 
 !!! info "Статус проєкту"
-    Stable (v3.10.0) · FastAPI + Docker Compose + Atomic JSON Flat-DB (fcntl.flock) · Python 3.12 ·
+    Stable (v3.11.0) · FastAPI + Docker Compose + Atomic JSON Flat-DB (fcntl.flock) · Python 3.12 ·
     Docker multi-arch (amd64 / arm64).
 
 ## Чому саме цей проєкт?

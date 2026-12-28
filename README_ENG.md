@@ -33,7 +33,7 @@
 
 This branch (`main`) contains the **Docker Edition** of the project, designed for fast, portable, and isolated deployment in any environment. It is a fully containerized version, which is the industry standard for modern server deployments.
 
-> **Project Status:** Stable v3.10.0 (Updated: 12.2026)
+> **Project Status:** Stable v3.11.0 (Updated: 12.2026)
 > **Architecture:** FastAPI + Docker Compose + Atomic JSON Flat-DB (fcntl.flock)
 > **Brand:** Weby Homelab
 
@@ -102,7 +102,7 @@ Graphical reports, live dashboard, and Telegram notifications use four independe
 A unique algorithm that minimizes "information noise." The system automatically enters a calm state if no outages occurred in the last 24 hours and no restrictions are planned for the upcoming day (or forced via the admin panel).
 * **Complete Reactive Notification Suppression:** In Quiet Mode, reactive state notifications (Telegram and Web Push) are silenced and **all air raid alerts are completely suppressed** in the Telegram channel to preserve chat peace during stable periods.
 * **Guaranteed Report Delivery:** Scheduled final daily summaries and Monday weekly graphic reports are reliably delivered even in Quiet Mode (controlled by `telegram_daily_reports` and `telegram_weekly_reports`) with transactional persistence (`report_delivery_state.json`), `fcntl.flock` locking, and deduplication.
-* **Schedule Reminders:** Optional Telegram reminders N minutes (15 by default) before each scheduled outage and scheduled power return, with the block interval and duration (controlled by `telegram_schedule_reminders` and `schedule_reminder_minutes`, enabled in the admin panel). Between **21:00 and 07:00** Kyiv time, reminders are delivered silently (`schedule_reminder_night_silent`, enabled by default). Once the event happens, the reminder is deleted from the channel (`schedule_reminder_autodelete`).
+* **Schedule Reminders (Telegram & PWA):** Optional Telegram reminders N minutes (15 by default) before each scheduled outage and scheduled power return, with the block interval and duration (controlled by `telegram_schedule_reminders` and `schedule_reminder_minutes`, enabled in the admin panel). Between **21:00 and 07:00** Kyiv time, reminders are delivered silently (`schedule_reminder_night_silent`, enabled by default). Once the event happens, the reminder is deleted from the channel (`schedule_reminder_autodelete`). In the **PWA (Web Push)**, each user can independently enable personal reminders (5–60 min) and pick a night policy (`Silent`, `Off at night`, or `24/7 night-shift` with sound and vibration — independent of the Telegram channel's Quiet Mode).
 
 ### ⚖️ Priority Schedule Handling & Monitoring Reliability
 * **Priority-Aware Source Selection:** Configurable `advanced.data_sources.priority` (`github` / `yasno` / `custom`) across `uapowerguardkit/outage-data-ua` (`kyiv`, `kyiv-region`, `dnipro`, `odesa`, `poltava`), Yasno API with a Circuit Breaker (`25:902` Kyiv, `3:301` Dnipro DnEM, `3:303` Dnipro CEK, or custom IDs), and a custom JSON URL.
@@ -129,7 +129,7 @@ A unique algorithm that minimizes "information noise." The system automatically 
 ```mermaid
 flowchart LR
     %% ================================================
-    %% "End-to-End Pipeline" — v3.10.0
+    %% "End-to-End Pipeline" — v3.11.0
     %% ================================================
 
     classDef external fill:#0f766e,stroke:#14b8a6,stroke-width:3px,color:#fff,rx:16px,ry:16px
@@ -244,7 +244,7 @@ description: All-in-one real-time monitoring. Power-Safety-UA — autonomous pow
 applicationCategory: DashboardApplication
 applicationSubCategory: PowerMonitoring
 operatingSystem: Linux
-softwareVersion: 3.10.0
+softwareVersion: 3.11.0
 keywords: power-monitoring, air-raid-alerts, ukraine, fastapi, dashboard, iot, monitoring, blackout, electricity, voltage-monitoring, aqi, air-quality, pwa, real-time, telegram-bot, opentelemetry, kyiv, dnipro, lviv, odesa, kharkiv, radiation, analytics, automation
 author: Weby Homelab (https://github.com/weby-homelab)
 codeRepository: https://github.com/weby-homelab/Power-Safety-UA

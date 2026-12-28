@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.11.0] - 2026-12-28
+
+### Features & Notifications
+- **Telegram Schedule Reminders (#252):** Added opt-in pre-event reminders before scheduled outages and power returns (`app/schedule_reminders.py`, isolated `schedule_reminders_loop` every 30 s) with block interval/duration, emergency schedule suppression, early auto-delete after event or state switch, and state-save retry persistence. Contributed by `@maxindahouze`.
+- **21:00–07:00 Silent Night Mode & Hardening (#252):** Added `schedule_reminder_night_silent` (default `true`) so channel reminders arrive silently during 21:00–07:00 `Europe/Kyiv`; added permanent Telegram 4xx delete detection in `app/telegram_client.py` to stop futile retry spam, admin tooltip note for delete rights, safe `.replace("{minutes}", ...)` rendering for custom `ui.text`, spring-DST duration clamp, `_unsaved["sent"]` dedup guard, `state_save_errors` metric increment, and `quiet_status == "quiet"` alignment.
+- **Personal PWA Schedule Reminders & 24/7 Night-Shift Mode:** Added per-device Web Push reminder preferences (`POST /api/push/preferences`, modal in `templates/index.html` with UA/EN translations and visible toast) allowing users to opt in independently of Telegram channel settings and Quiet Mode (`5–60` min lead time, night policies: `silent`, `off`, or `always` 24/7 with sound and vibration).
+
+### Security & Reliability
+- **Hardened Web Push Subscription Storage & Endpoint Validation:** Added Pydantic HTTPS + SSRF/private/loopback endpoint validation (`app/models.py`), `fcntl.flock` locking and atomic `0600` writes (`app/push_service.py`), hashed endpoint deduplication in `AppState.pwa_schedule_reminders_sent`, automatic 404/410 expired subscription cleanup, and Service Worker `silent` handling without vibration (`static/service-worker.js`, `CACHE_NAME = power-safety-v3.11.0`).
+
 ## [3.10.0] - 2026-12-21
 
 ### Features & Multi-City Ukraine Support
