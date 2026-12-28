@@ -21,7 +21,7 @@ cachetools==7.1.6
 httpx==0.28.1
 sse-starlette==3.7.1
 pywebpush==2.3.0
-cryptography==50.0.2
+cryptography==51.0.1
 slowapi==0.1.10
 setuptools>=84.2.1
 msgpack>=1.2.2
