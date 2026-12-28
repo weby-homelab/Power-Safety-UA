@@ -125,6 +125,7 @@ def perform_cold_start_if_needed():
                                 "telegram_schedule_reminders": False,
                                 "schedule_reminder_minutes": 15,
                                 "schedule_reminder_autodelete": True,
+                                "schedule_reminder_night_silent": True,
                             },
                             "retention": {
                                 "event_log_days": 7,

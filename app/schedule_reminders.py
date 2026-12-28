@@ -1,8 +1,10 @@
 """Telegram reminders shortly before scheduled outages and power returns.
 
-The worker's schedule loop calls :func:`check_schedule_reminders` once a minute.
-Reminders are opt-in (``advanced.notifications.telegram_schedule_reminders``) and,
-by default, deleted from the channel once the announced event has happened.
+Runs in its own worker loop (:func:`schedule_reminders_loop`, every 30 s) so
+Telegram delays never block ``schedule_loop``. Reminders are opt-in
+(``advanced.notifications.telegram_schedule_reminders``), sent silently during
+night hours (21:00–07:00 Europe/Kyiv) by default, and deleted from the channel
+once the announced event has happened.
 """
 
 import asyncio
@@ -15,7 +17,11 @@ import time
 import structlog
 
 import app.light_service as ls
-from app.metrics import telegram_errors_total, telegram_messages_total
+from app.metrics import (
+    state_save_errors,
+    telegram_errors_total,
+    telegram_messages_total,
+)
 from app.telegram_client import TelegramClient
 
 logger = structlog.get_logger(__name__)
@@ -34,7 +40,7 @@ def _load_schedule_timeline(now_dt):
     """
     if not os.path.exists(ls.SCHEDULE_FILE):
         return None
-    with open(ls.SCHEDULE_FILE, "r") as f:
+    with open(ls.SCHEDULE_FILE, "r", encoding="utf-8") as f:
         data = json.load(f)
 
     today_str = now_dt.strftime("%Y-%m-%d")
@@ -104,7 +110,7 @@ def get_upcoming_schedule_transitions(now_ts, horizon_sec):
 
 
 def format_block_duration(seconds):
-    total_min = int(round(seconds / 60))
+    total_min = int(round(max(0.0, seconds) / 60))
     d, rem = divmod(total_min, 24 * 60)
     h, m = divmod(rem, 60)
     parts = []
@@ -121,11 +127,16 @@ def format_schedule_reminder(transition, minutes_left):
     cfg = ls.get_config()
     txt = cfg.get("ui", {}).get("text", {})
     if transition["is_up"]:
-        header = txt.get("reminder_up", "Через {minutes} хв планове увімкнення світла")
+        default_header = "Через {minutes} хв планове увімкнення світла"
+        raw_header = txt.get("reminder_up")
         icon = txt.get("reminder_up_icon", "💡")
     else:
-        header = txt.get("reminder_down", "Через {minutes} хв планове відключення")
+        default_header = "Через {minutes} хв планове відключення"
+        raw_header = txt.get("reminder_down")
         icon = txt.get("reminder_down_icon", "🔦")
+
+    header = default_header if raw_header is None else str(raw_header)
+    rendered_header = header.replace("{minutes}", str(minutes_left))
 
     start_dt = transition["start"]
     end_dt = transition.get("end")
@@ -136,7 +147,13 @@ def format_schedule_reminder(transition, minutes_left):
         interval = f"{icon} {start_t} — {end_dt.strftime('%H:%M')} ({dur})"
     else:
         interval = f"{icon} з {start_t}"
-    return f"{header.format(minutes=minutes_left)}\n{interval}"
+    return f"{rendered_header}\n{interval}"
+
+
+def is_night_quiet_hours(now_ts):
+    """True during 21:00–07:00 in KYIV_TZ (silent delivery window)."""
+    hour = datetime.datetime.fromtimestamp(now_ts, ls.KYIV_TZ).hour
+    return hour >= NIGHT_QUIET_START_HOUR or hour < NIGHT_QUIET_END_HOUR
 
 
 def get_schedule_reminder_settings():
@@ -145,15 +162,16 @@ def get_schedule_reminder_settings():
     def as_bool(value, default):
         if value is None:
             return default
-        return str(value).lower() not in ("false", "0", "no", "")
+        return str(value).strip().lower() not in ("false", "0", "no", "")
 
     enabled = as_bool(notif.get("telegram_schedule_reminders"), False)
     autodelete = as_bool(notif.get("schedule_reminder_autodelete"), True)
+    night_silent = as_bool(notif.get("schedule_reminder_night_silent"), True)
     try:
         lead = int(notif.get("schedule_reminder_minutes", 15))
     except (TypeError, ValueError):
         lead = 15
-    return enabled, max(1, min(lead, 180)), autodelete
+    return enabled, max(1, min(lead, 180)), autodelete, night_silent
 
 
 def _reminder_chat_id():
@@ -168,6 +186,9 @@ REMINDER_DELETE_GRACE_SEC = 3600
 # How often the worker checks for reminders to send or delete.
 REMINDER_LOOP_INTERVAL_SEC = 30.0
 SENT_KEYS_TTL_SEC = 86400
+# Silent delivery window (local time): 21:00–07:00.
+NIGHT_QUIET_START_HOUR = 21
+NIGHT_QUIET_END_HOUR = 7
 
 # Changes that could not be written to the state file yet. They are re-applied
 # on every commit, so a failed save never causes a duplicate reminder or a
@@ -214,6 +235,7 @@ async def _commit(now_ts, sent=None, added=(), removed=()):
         _unsaved["added"].clear()
         _unsaved["removed"].clear()
     else:
+        state_save_errors.inc()
         logger.error("schedule_reminder_state_save_failed")
     return bool(ok)
 
@@ -223,6 +245,7 @@ async def cleanup_schedule_reminders(now_ts):
     pending = ls.state.get("schedule_reminder_messages")
     if not isinstance(pending, list) or not pending:
         return 0
+    pending = list(pending)
     token = ls.get_telegram_token()
     removed = []
     for item in pending:
@@ -232,10 +255,12 @@ async def cleanup_schedule_reminders(now_ts):
             if now_ts < at and ls.state.get("status") != target:
                 continue
             ok = False
+            permanent = False
             if token and item.get("chat_id") and item.get("message_id"):
                 client = TelegramClient(token, item["chat_id"])
                 ok = await asyncio.to_thread(client.delete_message, item["message_id"])
-            if ok or now_ts >= at + REMINDER_DELETE_GRACE_SEC:
+                permanent = getattr(client, "last_delete_permanent", False) is True
+            if ok or permanent or now_ts >= at + REMINDER_DELETE_GRACE_SEC:
                 removed.append(item.get("message_id"))
         except Exception as e:
             logger.error(f"Schedule reminder cleanup error: {e}")
@@ -258,14 +283,17 @@ async def check_schedule_reminders(now_ts=None):
     if _has_unsaved():
         await _commit(clock())
 
-    enabled, lead, autodelete = get_schedule_reminder_settings()
+    enabled, lead, autodelete, night_silent = get_schedule_reminder_settings()
 
     # Runs even when reminders are switched off, so nothing is left behind.
     await cleanup_schedule_reminders(clock())
 
     if not enabled:
         return []
-    if ls.state.get("quiet_mode") == "forced_on":
+    if (
+        ls.state.get("quiet_mode") == "forced_on"
+        or ls.state.get("quiet_status") == "quiet"
+    ):
         return []
 
     try:
@@ -281,7 +309,7 @@ async def check_schedule_reminders(now_ts=None):
     messages = []
     for tr in transitions:
         key = f"{tr['start'].strftime('%Y-%m-%dT%H:%M')}|{'up' if tr['is_up'] else 'down'}"
-        if key in sent:
+        if key in sent or key in _unsaved["sent"]:
             continue
         # Light is already in the target state: the reminder would be noise.
         if ls.state.get("status") == ("up" if tr["is_up"] else "down"):
@@ -294,8 +322,9 @@ async def check_schedule_reminders(now_ts=None):
             continue  # the event started while earlier Telegram calls ran
         minutes_left = max(1, math.ceil((tr["at"] - now) / 60))
         msg = format_schedule_reminder(tr, minutes_left)
+        silent = night_silent and is_night_quiet_hours(now)
         client = TelegramClient(token, chat_id)
-        message_id = await asyncio.to_thread(client.send_message, msg, silent=False)
+        message_id = await asyncio.to_thread(client.send_message, msg, silent=silent)
         if not message_id:
             # Not recorded: retried on the next check while still upcoming.
             telegram_errors_total.inc()
@@ -314,7 +343,12 @@ async def check_schedule_reminders(now_ts=None):
             )
         await _commit(clock(), sent={key: tr["at"]}, added=added)
         messages.append(msg)
-        logger.info("schedule_reminder_sent", key=key, minutes_left=minutes_left)
+        logger.info(
+            "schedule_reminder_sent",
+            key=key,
+            minutes_left=minutes_left,
+            silent=silent,
+        )
     return messages
 
 

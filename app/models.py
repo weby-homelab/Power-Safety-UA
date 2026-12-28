@@ -34,6 +34,7 @@ class Notifications(BaseModel):
     telegram_schedule_reminders: bool = False
     schedule_reminder_minutes: int = Field(default=15, ge=1, le=180)
     schedule_reminder_autodelete: bool = True
+    schedule_reminder_night_silent: bool = True
 
 
 class SourcesConfig(BaseModel):

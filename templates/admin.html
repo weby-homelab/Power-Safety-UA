@@ -605,8 +605,15 @@
                     <input type="number" id="adv-notif-reminder-min" min="1" max="180" placeholder="15">
                 </div>
                 <div class="form-group">
-                    <label>Видаляти нагадування <span class="info-icon">i<span class="tooltip">Видаляти нагадування з каналу, коли планова подія настала або світло вже змінило стан, щоб не засмічувати канал.</span></span></label>
+                    <label>Видаляти нагадування <span class="info-icon">i<span class="tooltip">Видаляти нагадування з каналу, коли планова подія настала або світло вже змінило стан, щоб не засмічувати канал (боту потрібне право «Видаляти повідомлення» в каналі).</span></span></label>
                     <select id="adv-notif-reminder-del">
+                        <option value="true">Так</option>
+                        <option value="false">Ні</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Без звуку вночі (21:00–07:00) <span class="info-icon">i<span class="tooltip">Надсилати нагадування за графіком без звуку в проміжку з 21:00 до 07:00 за київським часом, щоб не турбувати підписників.</span></span></label>
+                    <select id="adv-notif-reminder-night-silent">
                         <option value="true">Так</option>
                         <option value="false">Ні</option>
                     </select>
@@ -1386,10 +1393,11 @@
                         setVal('adv-notif-daily-reports', adv.notifications.telegram_daily_reports !== false ? 'true' : 'false');
                         setVal('adv-notif-weekly-reports', adv.notifications.telegram_weekly_reports !== false ? 'true' : 'false');
                         // Same Boolean rules as app/schedule_reminders.py (config may hold "true"/"false" strings).
-                        const reminderBool = (v, def) => (v === undefined || v === null) ? def : !['false', '0', 'no', ''].includes(String(v).toLowerCase());
+                        const reminderBool = (v, def) => (v === undefined || v === null) ? def : !['false', '0', 'no', ''].includes(String(v).trim().toLowerCase());
                         setVal('adv-notif-reminders', reminderBool(adv.notifications.telegram_schedule_reminders, false) ? 'true' : 'false');
                         setVal('adv-notif-reminder-min', adv.notifications.schedule_reminder_minutes || 15);
                         setVal('adv-notif-reminder-del', reminderBool(adv.notifications.schedule_reminder_autodelete, true) ? 'true' : 'false');
+                        setVal('adv-notif-reminder-night-silent', reminderBool(adv.notifications.schedule_reminder_night_silent, true) ? 'true' : 'false');
                     }
                     if (adv.dashboard) {
                         setVal('adv-db-aq', adv.dashboard.show_aq ? 'true' : 'false');
@@ -1601,14 +1609,16 @@
                     event_log_days: getNum('adv-ret-log', 30),
                     schedule_history_days: getNum('adv-ret-sched', 14)
                 };
+                const rawReminderMin = getNum('adv-notif-reminder-min', 15);
                 config.advanced.notifications = {
                     report_times: getVal('adv-notif-times').split(',').map(s => s.trim()).filter(s => s),
                     telegram_air_raid_alerts: getVal('adv-notif-alerts') === 'true',
                     telegram_daily_reports: getVal('adv-notif-daily-reports') === 'true',
                     telegram_weekly_reports: getVal('adv-notif-weekly-reports') === 'true',
                     telegram_schedule_reminders: getVal('adv-notif-reminders') === 'true',
-                    schedule_reminder_minutes: Math.min(180, Math.max(1, getNum('adv-notif-reminder-min', 15) || 15)),
-                    schedule_reminder_autodelete: getVal('adv-notif-reminder-del') !== 'false'
+                    schedule_reminder_minutes: Math.min(180, Math.max(1, Number.isFinite(rawReminderMin) ? rawReminderMin : 15)),
+                    schedule_reminder_autodelete: getVal('adv-notif-reminder-del') !== 'false',
+                    schedule_reminder_night_silent: getVal('adv-notif-reminder-night-silent') !== 'false'
                 };
                 config.advanced.dashboard = {
                     show_aq: getVal('adv-db-aq') === 'true',
