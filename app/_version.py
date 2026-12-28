@@ -1,6 +1,6 @@
 import os
 
-__version__ = "v3.10.0"
+__version__ = "v3.11.0"
 
 
 def get_version() -> str:

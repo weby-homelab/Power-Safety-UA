@@ -1,3 +1,31 @@
+# Release v3.11.0
+
+**Schedule Reminders (Telegram + PWA), 21:00–07:00 Silent Night Mode & 24/7 Night-Shift Mode (#252)**
+
+Special thanks to **@maxindahouze** for contributing PR #252 (schedule reminders with auto-delete and isolated worker loop)!
+
+## What's New & Fixed
+- **Telegram Schedule Reminders (`app/schedule_reminders.py`, `app/run_background.py`, `templates/admin.html`):**
+  - Opt-in (`telegram_schedule_reminders: false` by default) reminders N minutes (1–180, default 15) before scheduled outages and power returns, displaying block interval and duration (or `з HH:MM` when tomorrow's schedule is unknown).
+  - Runs in an isolated `schedule_reminders_loop()` every 30 s so Telegram delays never block `schedule_loop`.
+  - Automatically skips `emergency` schedules, active Quiet Mode (`forced_on` and `quiet_status == "quiet"`), and transitions where power is already in the target state.
+  - Auto-deletes reminder messages once the event starts or power switches early (`schedule_reminder_autodelete: true`), stopping immediately on permanent Telegram 4xx delete errors (`app/telegram_client.py`).
+  - **Silent Night Mode (21:00–07:00 `Europe/Kyiv`):** New `schedule_reminder_night_silent` option (default `true`) sends channel reminders silently at night to prevent waking subscribers.
+  - Hardening: safe `.replace("{minutes}", ...)` substitution for custom `ui.text`, spring-DST negative duration clamp, `_unsaved["sent"]` dedup race guard, `state_save_errors` metric increment, admin tooltip note for delete rights, and `0` min clamping fix.
+- **Personal PWA Schedule Reminders & 24/7 Night-Shift Mode (`app/push_service.py`, `app/main.py`, `static/service-worker.js`, `templates/index.html`):**
+  - Per-device notification settings modal (`⚙️` button in PWA header, full UA/EN translations, visible toast feedback) synced via `POST /api/push/preferences`.
+  - Independent of Telegram channel settings and Telegram Quiet Mode — each user chooses their own opt-in toggle, lead time (`5 / 10 / 15 / 30 / 60` min), and night policy for **21:00–07:00**:
+    - `silent`: quiet push with no sound or vibration;
+    - `off`: skip schedule reminders overnight;
+    - `always`: **on-duty 24/7 mode** with sound and vibration even during Telegram channel Quiet Mode.
+  - Service Worker (`CACHE_NAME = power-safety-v3.11.0`) respects `silent` strictly (no `vibrate`, `renotify: false`).
+- **Security & Reliability (`app/models.py`, `app/push_service.py`):**
+  - Pydantic HTTPS + SSRF/private/loopback endpoint validation on push subscribe & preferences APIs.
+  - `fcntl.flock` locking and atomic `0600` writes for `push_subscriptions.json`, hashed endpoint deduplication in `AppState.pwa_schedule_reminders_sent`, and automatic cleanup of expired `404/410` subscriptions.
+- **Tests:** Added `tests/test_pwa_schedule_reminders.py` and expanded `tests/test_schedule_reminders.py`.
+
+---
+
 # Release v3.10.0
 
 **Multi-City Ukraine Support, Disable Air-Raid Alerts Mode, City Presets & Retry-Safe Reconciliation (#232, #242, #246)**
