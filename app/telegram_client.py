@@ -10,6 +10,16 @@ logger = structlog.get_logger(__name__)
 # Dedicated timeout for multipart photo uploads: 15s connect, 75s read
 PHOTO_UPLOAD_TIMEOUT = (15, 75)
 
+_PERMANENT_DELETE_ERRORS = (
+    "message to delete not found",
+    "message can't be deleted",
+    "not enough rights",
+    "have no rights",
+    "chat not found",
+    "bot was kicked",
+    "forbidden",
+)
+
 
 def _sanitize_error(value: object, token: Optional[str] = None) -> str:
     if value is None:
@@ -31,6 +41,7 @@ class TelegramClient:
         self.token = "***REDACTED***"
         self.chat_id = chat_id
         self.base_url = f"https://api.telegram.org/bot{self.token}"
+        self.last_delete_permanent = False
 
     def _sanitize(self, value: object) -> str:
         return _sanitize_error(value, self._real_token)
@@ -281,12 +292,18 @@ class TelegramClient:
             return None
 
     def delete_message(self, message_id):
+        self.last_delete_permanent = False
         payload = {"chat_id": self.chat_id, "message_id": message_id}
         success, res = self._make_request("deleteMessage", payload, timeout=10)
         if not success:
+            err_lower = str(res).lower()
+            self.last_delete_permanent = any(
+                marker in err_lower for marker in _PERMANENT_DELETE_ERRORS
+            )
             logger.warning(
                 "Failed to delete message",
                 message_id=message_id,
+                permanent=self.last_delete_permanent,
                 error=self._sanitize(res),
             )
         return success

@@ -17,6 +17,7 @@ from app.light_service import (  # noqa: E402
     request_shutdown,
 )
 from app.metrics import power_safety_info  # noqa: E402
+from app.schedule_reminders import schedule_reminders_loop  # noqa: E402
 
 logger = structlog.get_logger(__name__)
 
@@ -56,7 +57,11 @@ async def main():
             pass
 
     await asyncio.gather(
-        monitor_loop(), alerts_loop(), schedule_loop(), metrics_collector_loop()
+        monitor_loop(),
+        alerts_loop(),
+        schedule_loop(),
+        metrics_collector_loop(),
+        schedule_reminders_loop(),
     )
     logger.info("All loops stopped. Exiting.")
 
