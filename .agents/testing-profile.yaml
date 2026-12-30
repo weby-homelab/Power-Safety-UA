@@ -1,0 +1,136 @@
+schema_version: 1
+project_id: power-safety-ua
+description: "Power-Safety-UA monitoring service (FastAPI, Telegram bot, schedules, alerts, MkDocs, Docker)"
+
+languages:
+  - python
+
+test_runners:
+  - name: pytest
+    command: ["pytest"]
+    config_file: pytest.ini
+
+source_roots:
+  - app
+  - scripts
+
+test_roots:
+  - tests
+
+doc_roots:
+  - docs
+  - docs_site
+  - README.md
+  - README_ENG.md
+  - CHANGELOG.md
+  - CONTRIBUTING.md
+  - SECURITY.md
+  - release_notes.md
+
+domain_boundaries:
+  - name: app_core
+    paths: ["app"]
+    tests: ["tests"]
+    level: L1
+  - name: docs_version
+    paths: ["VERSION", "app/_version.py", "mkdocs.yml", "docs_site"]
+    tests: ["tests/test_docs_version.py"]
+    level: L0
+
+dependency_mappings:
+  - pattern: "app/main.py"
+    tests: ["tests/test_app.py", "tests/test_admin_auth.py"]
+    tier: T4
+    reason: "FastAPI routes and admin auth boundaries"
+  - pattern: "app/light_service.py"
+    tests: ["tests/test_app.py", "tests/test_startup_reconciliation.py", "tests/test_safety_net.py"]
+    tier: T4
+    reason: "Core power state and reconciliation logic"
+  - pattern: "VERSION"
+    tests: ["tests/test_docs_version.py"]
+    tier: T2
+    reason: "Version parity across app and docs"
+  - pattern: "app/_version.py"
+    tests: ["tests/test_docs_version.py"]
+    tier: T2
+    reason: "Version parity across app and docs"
+
+critical_invariants:
+  - id: INV-01
+    statement: "Admin routes require valid authentication and secrets never leak into config.json or logs"
+    source: "SECURITY.md"
+    protecting_tests: ["tests/test_admin_auth.py"]
+  - id: INV-02
+    statement: "Custom URL fetches block localhost and private IP ranges (SSRF protection)"
+    source: "tests/test_parser.py"
+    protecting_tests: ["tests/test_parser.py"]
+
+commands:
+  static_checks:
+    - name: ruff_format_check
+      argv: ["ruff", "format", "--check", "app/", "tests/"]
+    - name: ruff_check
+      argv: ["ruff", "check", "app/", "tests/"]
+    - name: bandit
+      argv: ["bandit", "-r", "app/", "-c", ".bandit"]
+  focused_template: ["pytest", "{target}", "-q", "--override-ini=addopts="]
+  doc_checks:
+    - name: diff_check
+      argv: ["git", "diff", "--check"]
+    - name: docs_version
+      argv: ["python3", "scripts/check_docs_version.py"]
+  integration_checks: []
+  full_regression:
+    - name: pytest_full
+      argv: ["pytest", "tests/", "-v", "--cov=app", "--cov-fail-under=35"]
+  release_gates:
+    - name: ruff_format_check
+      argv: ["ruff", "format", "--check", "app/", "tests/"]
+    - name: ruff_check
+      argv: ["ruff", "check", "app/", "tests/"]
+    - name: bandit
+      argv: ["bandit", "-r", "app/", "-c", ".bandit"]
+    - name: pytest_full
+      argv: ["pytest", "tests/", "-v", "--cov=app", "--cov-fail-under=35"]
+    - name: docs_version
+      argv: ["python3", "scripts/check_docs_version.py"]
+  scheduled_checks: []
+
+mandatory_gates:
+  coverage_floor: 35
+  warnings_as_errors: false
+  require_ci: true
+  continue_on_error: false
+  required_checks:
+    - ruff_format_check
+    - ruff_check
+    - bandit
+    - pytest_full
+
+global_invalidation_triggers:
+  - requirements.txt
+  - requirements-dev.txt
+  - pytest.ini
+  - .bandit
+  - Dockerfile
+  - docker-compose.yml
+  - .github/workflows/docker-build.yml
+  - .github/workflows/docs.yml
+
+performance_budgets:
+  mode: informational
+  static_s: 10
+  focused_s: 5
+  domain_unit_s: 60
+  pr_wall_s: 600
+
+evidence_requirements:
+  - exact_command
+  - working_directory
+  - exit_code
+  - duration_s
+  - counts_summary
+  - coverage_pct
+
+unsupported_components:
+  - "Docker multi-arch build and Trivy scans run in .github/workflows/docker-build.yml"
